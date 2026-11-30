@@ -1,0 +1,314 @@
+--- a/windows/windows-cli.ps1
++++ b/windows/windows-cli.ps1
+@@ -21,6 +21,8 @@
+ 
+ $ErrorActionPreference = 'Stop'
+ $script:Version = '1.5.4'
++$script:XCM_MOBILE_INTEGRATION_VERSION = '1'
++$script:XCM_MOBILE_INTEGRATION_RELEASE = '0.2.0'
+ $script:SettingsDir = Join-Path $env:APPDATA 'XCrossMenu'
+ $script:SettingsFile = Join-Path $script:SettingsDir 'settings.json'
+ $script:Settings = @{ XcodeXip = ''; FlutterProject = ''; BundleIdMode = 'default'; Language = 'en'; SetupWorkflow = '' }
+@@ -462,6 +464,34 @@
+     return (Invoke-InteractiveTool 'xcross' @('auth','--apple-id',$email))
+ }
+ 
++function Test-XCrossMobileProject([string]$Path) {
++    try {
++        if (-not (Test-Path -LiteralPath (Join-Path $Path 'Package.swift') -PathType Leaf) -or
++            -not (Test-Path -LiteralPath (Join-Path $Path 'xtool.yml') -PathType Leaf)) { return $false }
++        $file = Join-Path $Path 'xcross-project.json'
++        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $false }
++        $item = Get-Item -LiteralPath $file -Force
++        if ($item.Length -gt 16384 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
++        $raw = Get-Content -Raw -LiteralPath $file -Encoding UTF8
++        if ($raw -notmatch '^\s*\{') { return $false }
++        $marker = $raw | ConvertFrom-Json
++        if ($marker -isnot [PSCustomObject]) { return $false }
++        $names = @($marker.PSObject.Properties.Name)
++        if ($names -cnotcontains 'schema' -or
++            ($marker.schema -isnot [int] -and $marker.schema -isnot [long]) -or $marker.schema -ne 1) { return $false }
++        $expected = @{
++            name = 'XCross Mobile'
++            bundleIdentifier = 'com.xcross.mobile'
++            buildBackend = 'xtool-local'
++        }
++        foreach ($key in $expected.Keys) {
++            if ($names -cnotcontains $key -or $marker.$key -isnot [string] -or $marker.$key -cne $expected[$key]) { return $false }
++        }
++        return $true
++    }
++    catch { return $false }
++}
++
+ function Get-ProjectKind([string]$Path) {
+     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return 'unknown' }
+     if (Test-Path -LiteralPath (Join-Path $Path 'pubspec.yaml') -PathType Leaf) { return 'flutter' }
+@@ -554,6 +584,15 @@
+     $project = Select-Project -ExplicitPath $path
+     if (-not $project) { return $false }
+     $kind = Get-ProjectKind $project
++    if (Test-XCrossMobileProject $project) {
++        if ($Operation -ne 'build') {
++            Write-Fail 'Para XCross Mobile usa xcm build y, con la IPA local compilada, xcm mobile setup .\dist\XCrossMobile.ipa.'
++            return $false
++        }
++        $backendArgs = @('build') + $Arguments
++        if ($Arguments -notcontains '--project') { $backendArgs += @('--project',$project) }
++        return (Invoke-MobileCommand -Arguments $backendArgs)
++    }
+     if ($kind -eq 'xtool') {
+         $backendArgs = @($Operation) + $Arguments
+         if ($Arguments -notcontains '--project') { $backendArgs += @('--project',$project) }
+@@ -590,6 +629,7 @@
+     $kind = Get-ProjectKind $project
+     Write-Title "Doctor: $kind"
+     Write-Host $project
++    if (Test-XCrossMobileProject $project) { return (Invoke-MobileCommand -Arguments @('build-doctor','--project',$project)) }
+     if ($kind -eq 'xtool') { return (Invoke-XtoolCommand -Arguments @('doctor')) }
+     if ($kind -eq 'xcode') { Show-XcodeLimitation; return $false }
+     if ($kind -eq 'swift') {
+@@ -734,7 +774,7 @@
+         'missing' { Write-Warn (Msg 'No code signature found. This IPA needs signing before installation.' 'No tiene firma de codigo. Esta IPA necesita firma antes de instalarse.') }
+         'adhoc' { Write-Warn (Msg 'Ad-hoc code signature only; this is not an Apple device signing identity.' 'Solo contiene firma ad-hoc de compilacion; no es una firma Apple para tu iPhone.') }
+         'present' {
+-            if ($ReSign) { Write-Ok (Msg 'Code signature found. The selected xtool flow will replace it on a temporary copy.' 'Contiene firma. El flujo xtool seleccionado la reemplazara en una copia temporal.') }
++            if ($ReSign) { Write-Ok (Msg 'Code signature found. The selected signing flow will replace it on a temporary copy.' 'Contiene firma. El flujo de firma seleccionado la reemplazara en una copia temporal.') }
+             else { Write-Ok (Msg 'Code signature found. It will be preserved; iOS performs final validation.' 'Contiene firma. Se conserva; iOS realiza la validacion definitiva.') }
+         }
+         default { Write-Fail (Msg 'Invalid or unsupported IPA.' 'IPA invalida o no compatible.') }
+@@ -809,7 +849,7 @@
+     else { Write-Warn (Msg 'No IPA log found.' 'No hay registro de IPA.') }
+ }
+ 
+-function Install-NativeIpa([string]$Path, [string]$Udid, [switch]$ResignAdhoc) {
++function Install-NativeIpa([string]$Path, [string]$Udid, [switch]$ResignAdhoc, [switch]$Resign) {
+     $dart = Get-IpaDart
+     $runtime = Join-Path $env:LOCALAPPDATA 'XCrossCLI\signing-runtime-v2.1.2'
+     $commit = '29af3b65f302e6cb1ca653cb78b1f9a096e091ca'
+@@ -830,6 +870,7 @@
+     $toolArgs = @($python.Prefix) + @((Join-Path $PSScriptRoot 'ipa_workflow.py'), $Path,
+         '--dart',$dart,'--packages',$packages,'--bridge',(Join-Path $PSScriptRoot 'xcross_ipa_bridge.dart'),'--udid',$Udid)
+     if ($ResignAdhoc) { $toolArgs += '--resign-adhoc' }
++    if ($Resign) { $toolArgs += '--resign' }
+     $previousMode = $env:XCROSS_BUNDLE_ID
+     try {
+         if ($script:Settings.BundleIdMode -in @('original','prefixed')) { $env:XCROSS_BUNDLE_ID = $script:Settings.BundleIdMode }
+@@ -837,6 +878,64 @@
+         return (Invoke-IpaProcess $python.Tool $toolArgs)
+     }
+     finally { $env:XCROSS_BUNDLE_ID = $previousMode }
++}
++
++function Get-MobileBuildPython {
++    param([switch]$Install)
++    $candidates = @()
++    try { $candidates += Get-IpaPython } catch { }
++    foreach ($name in @('py','python')) {
++        if ((Test-Tool $name) -and @($candidates | Where-Object { $_.Tool -eq $name }).Count -eq 0) {
++            $candidates += @{ Tool=$name; Prefix=$(if ($name -eq 'py') { @('-3') } else { @() }) }
++        }
++    }
++    foreach ($candidate in $candidates) {
++        try {
++            $versionArgs = @($candidate.Prefix) + @('-c', 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)')
++            & $candidate.Tool @versionArgs *> $null
++            if ($LASTEXITCODE -eq 0) { return $candidate }
++        }
++        catch { }
++    }
++    if (-not $Install) { throw 'Se necesita Python 3.10 o posterior. Ejecuta xcm mobile deps --install desde el proyecto.' }
++    if (-not (Test-Tool 'winget')) {
++        throw 'No hay Python 3.10+ ni winget. Instala Python desde https://www.python.org/downloads/windows/ (activa Add Python to PATH), abre otra terminal y repite xcm deps.'
++    }
++    Write-Host 'Instalando Python 3.13 para preparar XCross Mobile...' -ForegroundColor Cyan
++    $installArgs = @('install','--id','Python.Python.3.13','--exact','--source','winget','--scope','user','--accept-source-agreements','--accept-package-agreements','--disable-interactivity')
++    if (-not (Invoke-InteractiveTool 'winget' $installArgs)) { throw 'No se pudo instalar Python. Revisa el error de winget y vuelve a ejecutar xcm deps.' }
++    Refresh-Path
++    return (Get-MobileBuildPython)
++}
++
++function Invoke-MobileCommand {
++    param([string[]]$Arguments = @())
++    try {
++        if ($Arguments.Count -and $Arguments[0] -in @('build','deps','build-doctor')) {
++            $operation = $Arguments[0].ToLowerInvariant()
++            if ($operation -eq 'build-doctor') { $operation = 'doctor' }
++            $forward = @()
++            if ($Arguments.Count -gt 1) { $forward = @($Arguments[1..($Arguments.Count-1)]) }
++            if ($forward -notcontains '--project' -and $forward -notcontains '--help' -and $forward -notcontains '-h') {
++                $project = Select-Project
++                if (-not $project) { return $false }
++                $forward += @('--project',$project)
++            }
++            $helper = Join-Path $PSScriptRoot 'mobile_build.py'
++            if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Falta mobile_build.py. Reinstala la integracion XCross Mobile 0.2.0.' }
++            $python = Get-MobileBuildPython -Install:($operation -eq 'deps' -and $forward -contains '--install')
++            $toolArgs = @($python.Prefix) + @($helper,$operation) + $forward
++        }
++        else {
++            $python = Get-IpaPython
++            $helper = Join-Path $PSScriptRoot 'mobile_workflow.py'
++            if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Falta mobile_workflow.py. Reinstala la integracion XCross Mobile.' }
++            $toolArgs = @($python.Prefix) + @($helper, '--xcm-script', (Join-Path $PSScriptRoot 'windows-cli.ps1')) + $Arguments
++        }
++        # Keep interactive output local. No credentials are captured or logged.
++        return (Invoke-InteractiveTool $python.Tool $toolArgs)
++    }
++    catch { Write-Fail $_.Exception.Message; return $false }
+ }
+ 
+ function Invoke-XtoolCommand {
+@@ -869,7 +968,7 @@
+     $allowed = @{
+         build = @('--project','--mode','--target','--flavor')
+         sign = @('--certificate','--profile','--output','--bundle-id')
+-        install = @('--udid','--backend')
++        install = @('--udid','--backend','--resign')
+         'install-xtool' = @('--udid')
+         inspect = @()
+     }
+@@ -880,6 +979,11 @@
+     $inputPath = ''
+     for ($i = 1; $i -lt $Arguments.Count; $i++) {
+         $arg = $Arguments[$i]
++        if ($arg -eq '--resign' -and $operation -eq 'install') {
++            if ($options.ContainsKey($arg)) { Write-Fail 'Argumento repetido: --resign'; return $false }
++            $options[$arg] = $true
++            continue
++        }
+         if ($arg -in $allowed[$operation]) {
+             if ($options.ContainsKey($arg) -or $i + 1 -ge $Arguments.Count -or $Arguments[$i + 1] -like '--*') {
+                 Write-Fail "Valor ausente o repetido: $arg"; return $false
+@@ -972,7 +1076,7 @@
+                 $report = Get-IpaInspection $ipa
+                 $backend = if ($operation -eq 'install-xtool') { 'xtool' } elseif ($options['--backend']) { $options['--backend'].ToLowerInvariant() } else { 'auto' }
+                 if ($backend -notin @('auto','xcross','xtool')) { throw 'Usa --backend auto|xcross|xtool.' }
+-                Show-IpaInspection $report -ReSign:($backend -eq 'xtool')
++                Show-IpaInspection $report -ReSign:(($backend -eq 'xtool') -or $options.ContainsKey('--resign'))
+                 $blocking = @($report.issues | Where-Object { $_ -notin @('missing_signature','adhoc_signature') })
+                 if ($blocking.Count) { throw ('IPA incompatible: ' + ($blocking -join ', ')) }
+                 if ($backend -eq 'xtool') {
+@@ -998,7 +1102,7 @@
+                 $udid = if ($device.UniqueDeviceID) { $device.UniqueDeviceID } else { $device.Identifier }
+                 if (-not $udid) { throw 'No se pudo determinar el UDID.' }
+                 Write-Host "$($device.DeviceName) | $udid"
+-                if ($report.signature -in @('missing','adhoc')) { $ok = Install-NativeIpa -Path $ipa -Udid $udid -ResignAdhoc:($report.signature -eq 'adhoc') }
++                if ($options.ContainsKey('--resign') -or $report.signature -in @('missing','adhoc')) { $ok = Install-NativeIpa -Path $ipa -Udid $udid -ResignAdhoc:($report.signature -eq 'adhoc') -Resign:($options.ContainsKey('--resign')) }
+                 else { $ok = Invoke-IpaProcess 'pymobiledevice3' @('apps','install','--udid',$udid,'--streaming',$ipa) }
+                 if ($ok) { Write-Ok (Msg 'IPA installed.' 'IPA instalada.') }
+                 return $ok
+@@ -1304,6 +1408,10 @@
+     }
+     if (-not $mode) {
+         $kind = Get-ProjectKind (Get-Location).Path
++        if (Test-XCrossMobileProject (Get-Location).Path) {
++            if ($check) { return (Invoke-MobileCommand -Arguments @('build-doctor','--project',(Get-Location).Path)) }
++            return (Invoke-MobileCommand -Arguments @('deps','--project',(Get-Location).Path,'--install'))
++        }
+         $mode = switch ($kind) {
+             'flutter' { 'flutter' }
+             'swift' { 'swift' }
+@@ -1536,6 +1644,10 @@
+ function Get-PaletteEntries {
+     return @(
+         @{ Name='init'; Detail='Preparar el entorno sin repetir pasos completados' },
++        @{ Name='mobile doctor'; Detail='Revisar la instalacion de XCross Mobile' },
++        @{ Name='mobile build'; Detail='Compilar XCross Mobile localmente con xtool y WSL' },
++        @{ Name='mobile build-doctor'; Detail='Revisar el proyecto y la compilacion de XCross Mobile' },
++        @{ Name='mobile setup'; Detail='Instalar XCross Mobile y transferir el emparejamiento' },
+         @{ Name='install'; Detail='Instalar una IPA existente' },
+         @{ Name='build'; Detail='Compilar el proyecto seleccionado' },
+         @{ Name='update-cli'; Detail='Actualizar xcm' },
+@@ -1793,6 +1905,13 @@
+     Show-Banner -Title (Msg 'All commands' 'Todos los comandos') -Subtitle 'Flutter / Swift / IPA'
+     Write-Host '  xcm init [ipa|flutter|swift] [--check]'
+     Write-Host '  xcm version'
++    Write-Host '  xcm mobile setup .\XCrossMobile.ipa [--pairing-file PAIRING.plist]'
++    Write-Host '  xcm mobile doctor | repair | install PATH.ipa'
++    Write-Host '  xcm mobile deps [--install] | build-doctor | build [--configuration release|debug]'
++    Write-Host '  XCross Mobile local: xcm deps; xcm build --configuration release'
++    Write-Host '  xcm mobile deps --install --xcode-xip PATH\Xcode_27.1.xip [--distro Ubuntu]'
++    Write-Host '  El build usa este PC con WSL/xtool; no requiere subir el proyecto.'
++    Write-Host '  xcm install PATH.ipa --resign   (explicitly renew and replace its signature)'
+     Write-Host '  xcm xtool install-tool | auth [--refresh] | connect-usb | devices | doctor'
+     Write-Host '  xcm install PATH.ipa --backend xtool [--udid UDID]'
+     Write-Host '  xcm xtool build|run --project PATH [--configuration debug|release]'
+@@ -1909,6 +2028,7 @@
+     switch($v){
+         {$_ -in @('init','setup')} {return (Initialize-Xcm -Arguments $Arguments)}
+         'xtool' {return (Invoke-XtoolCommand -Arguments $Arguments)}
++        'mobile' {return (Invoke-MobileCommand -Arguments $Arguments)}
+         {$_ -in @('version','--version')} {Write-Host "XCross CLI (Windows) v$script:Version"; return $true}
+         {$_ -in @('help','--help','-h','ayuda')} {
+             if ($Arguments.Count -gt 1 -or ($Arguments.Count -eq 1 -and $Arguments[0] -ne '--all')) { Write-Fail 'Uso: xcm help [--all]'; return $false }
+@@ -1921,7 +2041,12 @@
+         }
+         'swift' {return (Install-Swift)}
+         'xcross' {return (Install-Xcross)}
+-        {$_ -in @('dependencies','deps')} {return (Install-Dependencies)}
++        {$_ -in @('dependencies','deps')} {
++            if (Test-XCrossMobileProject (Get-Location).Path) {
++                return (Invoke-MobileCommand -Arguments (@('deps','--project',(Get-Location).Path,'--install') + $Arguments))
++            }
++            return (Install-Dependencies)
++        }
+         'update' {return (Upgrade-Xcross -Arguments $Arguments)}
+         'download' {
+             if ($Arguments.Count -and $Arguments[0] -eq 'ipa') {
+--- a/windows/ipa_workflow.py
++++ b/windows/ipa_workflow.py
+@@ -72,6 +72,7 @@
+     parser.add_argument("--udid", required=True)
+     parser.add_argument("--resign-adhoc", action="store_true",
+                         help="Allow replacing an ad-hoc compilation signature on a temporary copy")
++    parser.add_argument('--resign', action='store_true', help='Explicitly replace an existing device signature on a temporary copy')
+     args = parser.parse_args()
+     try:
+         report = inspect_ipa(args.ipa)
+@@ -80,6 +81,9 @@
+         if args.resign_adhoc:
+             allowed.add("adhoc_signature")
+             signatures.add("adhoc")
++        if args.resign:
++            allowed.add('adhoc_signature')
++            signatures.update(('adhoc', 'present'))
+         if report["signature"] not in signatures or set(report["issues"]) - allowed:
+             raise PackageError("Native signing requires an unsigned IPA or explicit --resign-adhoc; existing device signatures are preserved")
+         original = Path(args.ipa).resolve()
+--- a/windows/install.ps1
++++ b/windows/install.ps1
+@@ -6,7 +6,7 @@
+ if (-not (Test-Path -LiteralPath (Join-Path $source 'windows-cli.ps1'))) {
+     throw 'No se encontro windows-cli.ps1 junto al instalador.'
+ }
+-$files = @('windows-cli.ps1','ipa_inspect.py','ipa_workflow.py','xtool_workflow.py','xtool-usb.ps1','xcross_ipa_bridge.dart','xcm.cmd','start.cmd','install.ps1','uninstall.ps1')
++$files = @('windows-cli.ps1','ipa_inspect.py','ipa_workflow.py','mobile_workflow.py','mobile_build.py','xcm-mobile.ps1','xtool_workflow.py','xtool-usb.ps1','xcross_ipa_bridge.dart','xcm.cmd','start.cmd','install.ps1','uninstall.ps1')
+ foreach ($file in $files) {
+     if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) { throw "Paquete incompleto: $file" }
+     if ((Get-Item -LiteralPath (Join-Path $source $file)).Length -eq 0) { throw "Archivo vacio: $file" }
+--- a/windows/xcm-install.ps1
++++ b/windows/xcm-install.ps1
+@@ -18,6 +18,9 @@
+     @{ Source = 'windows/windows-cli.ps1'; Dest = 'windows-cli.ps1' },
+     @{ Source = 'windows/ipa_inspect.py'; Dest = 'ipa_inspect.py' },
+     @{ Source = 'windows/ipa_workflow.py'; Dest = 'ipa_workflow.py' },
++    @{ Source = 'windows/mobile_workflow.py'; Dest = 'mobile_workflow.py' },
++    @{ Source = 'windows/mobile_build.py'; Dest = 'mobile_build.py' },
++    @{ Source = 'windows/xcm-mobile.ps1'; Dest = 'xcm-mobile.ps1' },
+     @{ Source = 'windows/xtool_workflow.py'; Dest = 'xtool_workflow.py' },
+     @{ Source = 'windows/xtool-usb.ps1'; Dest = 'xtool-usb.ps1' },
+     @{ Source = 'windows/xcross_ipa_bridge.dart'; Dest = 'xcross_ipa_bridge.dart' },
+--- a/windows/xtool_workflow.py
++++ b/windows/xtool_workflow.py
+@@ -36,6 +36,10 @@
+     tool="$managed"
+ elif command -v xtool >/dev/null 2>&1; then
+     tool=$(command -v xtool)
++elif [ -x "$HOME/.local/share/xcross-mobile/xtool-1.24.0" ]; then
++    # Reuse the verified local-build binary when no signing backend is installed.
++    # Existing CLI/PATH selections and their authentication remain unchanged.
++    tool="$HOME/.local/share/xcross-mobile/xtool-1.24.0"
+ else
+     echo 'Falta xtool en WSL. Ejecuta: xcm xtool install-tool' >&2
+     exit 127

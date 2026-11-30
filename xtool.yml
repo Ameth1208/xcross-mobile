@@ -1,0 +1,12 @@
+version: 1
+product: XCrossMobile
+bundleID: com.xcross.mobile
+infoPath: Mobile/Resources/Info.plist
+entitlementsPath: Mobile/Resources/XCrossMobile.entitlements
+iconPath: Mobile/Resources/AppIcon.png
+skipLSP: true
+resources:
+  - Mobile/Resources/AppIcon60x60@2x.png
+  - Mobile/Resources/AppIcon60x60@3x.png
+  - Mobile/Resources/AppIcon76x76@2x.png
+  - Mobile/Resources/AppIcon83.5x83.5@2x.png

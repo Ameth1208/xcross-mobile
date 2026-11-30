@@ -1,0 +1,99 @@
+name: Build XCross Mobile
+run-name: 'XCross Mobile · ${{ inputs.request_id || github.run_number }}'
+
+# Build only when requested. This workflow never signs in to Apple, publishes a
+# release, sends messages, or pushes to another repository.
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        required: true
+        default: Release
+        type: choice
+        options:
+          - Release
+          - Debug
+      request_id:
+        description: Optional request ID supplied by xcm build (32 lowercase hex characters)
+        required: false
+        default: ''
+        type: string
+      expected_sha:
+        description: Optional exact source commit supplied by xcm build (40 lowercase hex characters)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xcross-mobile-build-${{ github.ref }}-${{ inputs.request_id || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Official standard GitHub-hosted runner, verified 2026-11-27:
+    # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      XCROSS_CONFIGURATION: ${{ inputs.configuration }}
+      XCROSS_BUILD_NUMBER: ${{ github.run_number }}
+      XCROSS_REQUEST_ID: ${{ inputs.request_id }}
+      XCROSS_EXPECTED_SHA: ${{ inputs.expected_sha }}
+      XCROSS_SOURCE_SHA: ${{ github.sha }}
+      XCROSS_REPOSITORY: ${{ github.repository }}
+      XCROSS_RUN_ID: ${{ github.run_id }}
+      XCROSS_RUN_ATTEMPT: ${{ github.run_attempt }}
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Check out complete vendored source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Validate requested source revision
+        # User-supplied inputs enter through environment variables, never shell code.
+        run: |
+          python3 - <<'PY'
+          from scripts.xcross.package_ipa import read_build_provenance
+          provenance = read_build_provenance()
+          print("Verified source commit: " + provenance["sourceCommit"])
+          PY
+
+      - name: Check selected Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+
+      - name: Install ad-hoc packaging tool
+        run: brew install ldid
+
+      - name: Build and package
+        run: bash scripts/xcross/build-ipa.sh
+
+      - name: Include corresponding source and notices
+        run: |
+          git archive --format=tar.gz --output=dist/XCrossMobile-source.tar.gz HEAD
+          cp LICENSE NOTICE.md README.md dist/
+
+      - name: Upload IPA, checksum and source
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: XCrossMobile-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: XCrossMobile-build-log-${{ github.run_number }}
+          path: .xcross-build/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+          include-hidden-files: true

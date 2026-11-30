@@ -1,0 +1,30 @@
+// Configuration settings file format documentation can be found at:
+// https://help.apple.com/xcode/#/dev745c5c974
+
+// XCross Mobile independent fork. Upstream source is recorded in upstream.lock.json.
+MARKETING_VERSION = 0.1.1
+CURRENT_PROJECT_VERSION = 1
+
+// Vars to be overwritten by `CodeSigning.xcconfig` if exists
+DEVELOPMENT_TEAM = XYZ0123456
+ORG_IDENTIFIER = com.xcross
+
+// Default is free for CI builds, override it using CodeSigning.xcconfig if required
+CODE_SIGN_ENTITLEMENTS = ./AltStore/AltStoreFree.entitlements
+
+// Codesigning settings defined optionally, see `CodeSigning.xcconfig.example`
+#include? "CodeSigning.xcconfig"
+
+PRODUCT_NAME = SideStore
+
+BASE_BUNDLE_ID                                  = com.xcross.mobile
+MAIN_BUNDLE_IDENTIFIER[config=Debug]            = $(BASE_BUNDLE_ID)
+MAIN_BUNDLE_IDENTIFIER[config=Release]          = $(BASE_BUNDLE_ID)
+APP_GROUP_IDENTIFIER                            = $(MAIN_BUNDLE_IDENTIFIER)
+ICLOUD_CONTAINER_IDENTIFIER                     = iCloud.$(ORG_IDENTIFIER).$(PROJECT_NAME)
+
+// Suppress noise from os activity in xcode console log for release builds
+DEBUG_ACTIVITY_MODE = disable
+
+// Mute warnings about duplicate classes in AuthKit and AuthUIKit
+DEBUG_DUPLICATE_CLASSES = NO

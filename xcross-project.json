@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "name": "XCross Mobile",
+  "bundleIdentifier": "com.xcross.mobile",
+  "buildBackend": "xtool-local",
+  "version": "0.2.0"
+}
