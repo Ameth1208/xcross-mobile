@@ -1,30 +1,30 @@
 # XCross Mobile
 
-**Compila la app en tu PC con xtool y WSL; después firma, instala y renueva IPA desde el iPhone.**
+**Build the app on your PC with xtool and WSL; then sign, install, and renew IPA files from the iPhone.**
 
-La versión de desarrollo **0.2.0** contiene una app nueva de SwiftUI, organizada como paquete SwiftPM, con almacenamiento JSON y los motores reales **SideSign** y **Minimuxer**. El producto local es `XCrossMobile`, con identidad base `com.xcross.mobile`, para iOS **17 o posterior**.
+Development version **0.2.0** contains a new SwiftUI app, organized as a SwiftPM package, with JSON storage and the real **SideSign** and **Minimuxer** engines. The local product is `XCrossMobile`, with base identity `com.xcross.mobile`, for iOS **17 or later**.
 
-**La compilación es local.** No requiere subir el proyecto, crear un repositorio, instalar GitHub CLI ni utilizar GitHub Actions. Se descargan herramientas y dependencias públicas; tus fuentes se compilan en tu PC.
+**The build is local.** It does not require uploading the project, creating a repository, installing GitHub CLI, or using GitHub Actions. Public tools and dependencies are downloaded; your sources are compiled on your PC.
 
-> **Estado de esta entrega:** código implementado y comprobaciones de scripts, manifiestos y lógica Swift ejecutadas. No se ha completado la compilación y el enlazado para iOS en este entorno, que no tiene un SDK Apple importado. Tampoco se ha firmado ni probado la app en un iPhone. El ZIP contiene código fuente; la IPA se genera en tu equipo si el build completo termina correctamente. El alcance preciso está en [VALIDATION.md](docs/VALIDATION.md).
+> **Status of this release:** code implemented and checks for scripts, manifests, and Swift logic executed. The iOS build and link have not been completed in this environment, which does not have an imported Apple SDK. The app has also not been signed or tested on an iPhone. The ZIP contains source code; the IPA is generated on your machine if the full build completes successfully. The precise scope is in [VALIDATION.md](docs/VALIDATION.md).
 
-## Empezar desde Windows
+## Getting started on Windows
 
-Necesitas XCross CLI **v1.5.4**, una distribución Ubuntu inicializada en WSL y el archivo **Xcode 27.1.xip** descargado personalmente desde [Apple](https://developer.apple.com/download/all/?q=Xcode). xtool importa de ese archivo el SDK de iOS y lo utiliza dentro de WSL. Compilar no requiere iniciar sesión con Apple en xtool; tu cuenta se utiliza después para la firma personal.
+You need XCross CLI **v1.5.4**, an initialized Ubuntu distribution in WSL, and the **Xcode 27.1.xip** file downloaded personally from [Apple](https://developer.apple.com/download/all/?q=Xcode). xtool imports the iOS SDK from that file and uses it inside WSL. Building does not require signing in to Apple in xtool; your account is used later for personal signing.
 
-### 1. Actualizar la integración
+### 1. Update the integration
 
-Extrae esta versión y abre PowerShell en la carpeta que contiene `Package.swift`, `xtool.yml` y `xcross-project.json`:
+Extract this version and open PowerShell in the folder containing `Package.swift`, `xtool.yml`, and `xcross-project.json`:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\integration\install-xcm-mobile.ps1
 ```
 
-Repite este paso si ya utilizabas la integración 0.1.0 o 0.1.1. El instalador reconoce esas versiones, guarda una copia antes de actualizar y rechaza modificaciones locales incompatibles. Si XCross está instalado en otra carpeta, puedes indicarla con `-XcmDirectory`.
+Repeat this step if you already used integration 0.1.0 or 0.1.1. The installer recognizes those versions, saves a backup before updating, and rejects incompatible local modifications. If XCross is installed in another folder, you can specify it with `-XcmDirectory`.
 
-### 2. Preparar las herramientas y compilar
+### 2. Prepare the tools and build
 
-Con WSL inicializado y el XIP descargado:
+With WSL initialized and the XIP downloaded:
 
 ```powershell
 xcm deps --xcode-xip "$env:USERPROFILE\Downloads\Xcode_27.1.xip"
@@ -32,67 +32,67 @@ xcm mobile build-doctor
 xcm build --configuration release
 ```
 
-Usa la ruta real de tu XIP. `xcm deps` prepara Swift Linux **6.4.3**, xtool **1.24.0** y las herramientas necesarias. Si el SDK compatible ya está instalado, puedes usar `xcm deps` sin repetir `--xcode-xip`. La primera preparación descarga varios componentes grandes y puede pedir la contraseña local de Ubuntu para instalar paquetes.
+Use the real path to your XIP. `xcm deps` prepares Swift Linux **6.4.3**, xtool **1.24.0**, and the required tools. If the compatible SDK is already installed, you can use `xcm deps` without repeating `--xcode-xip`. The first preparation downloads several large components and may ask for the local Ubuntu password to install packages.
 
-Cuando la compilación termina correctamente, el helper verifica el resultado y lo guarda en:
+When the build completes successfully, the helper verifies the result and stores it in:
 
 - `dist/XCrossMobile.ipa`.
 - `dist/SHA256SUMS`.
 - `dist/build-manifest.json`.
 
-Las instrucciones para instalar WSL, elegir otra distribución, leer errores o ejecutar directamente desde Linux están en [WINDOWS.md](docs/WINDOWS.md) y [BUILD.md](docs/BUILD.md).
+Instructions for installing WSL, choosing another distribution, reading errors, or running directly from Linux are in [WINDOWS.md](docs/WINDOWS.md) and [BUILD.md](docs/BUILD.md).
 
-### 3. Firmar e instalar por USB
+### 3. Sign and install over USB
 
-Prepara el entorno de firma de XCross, conecta el iPhone, desbloquéalo y acepta **Confiar**. Ejecuta:
+Prepare the XCross signing environment, connect the iPhone, unlock it, and accept **Trust**. Run:
 
 ```powershell
 xcm mobile setup .\dist\XCrossMobile.ipa
 ```
 
-El asistente usa la autenticación de XCross, solicita una nueva firma, instala una copia preparada de la IPA y transfiere el emparejamiento por USB. La IPA original se conserva. En iOS 27 utiliza el flujo de Remote Pairing descrito en [WINDOWS.md](docs/WINDOWS.md).
+The wizard uses XCross authentication, requests a new signature, installs a prepared copy of the IPA, and transfers pairing over USB. The original IPA is preserved. On iOS 27 it uses the Remote Pairing flow described in [WINDOWS.md](docs/WINDOWS.md).
 
-### 4. Completar la prueba en el iPhone
+### 4. Complete the test on the iPhone
 
-1. Instala **LocalDevVPN** desde el enlace de la [documentación de SideStore](https://docs.sidestore.io/docs/installation/prerequisites.html) y activa su conexión. Usa Wi-Fi para la primera prueba.
-2. Si iOS lo solicita, autoriza el desarrollador y activa el Modo de desarrollador.
-3. Abre XCross Mobile y entra en **Ajustes**. Inicia sesión con la misma cuenta Apple y selecciona el mismo equipo usados en Windows. Las sesiones del PC y del iPhone son independientes.
-4. Comprueba la conexión local y pulsa **Renovar apps**. Si se reinstala XCross Mobile, sigue la indicación de ir a Inicio y vuelve a abrirla después.
-5. Usa **Instalar una IPA** para añadir otra app. Comprueba que se instala y abre.
-6. Revisa **Actividad**: un intento permanece pendiente hasta que se comprueban los perfiles instalados. El plan completo está en [TESTING.md](docs/TESTING.md).
+1. Install **LocalDevVPN** from the link in the [SideStore documentation](https://docs.sidestore.io/docs/installation/prerequisites.html) and enable its connection. Use Wi-Fi for the first test.
+2. If iOS requests it, authorize the developer and enable Developer Mode.
+3. Open XCross Mobile and go to **Settings**. Sign in with the same Apple account and select the same team used on Windows. The PC and iPhone sessions are independent.
+4. Check the local connection and tap **Renew apps**. If XCross Mobile is reinstalled, follow the prompt to go to Home and reopen it afterward.
+5. Use **Install an IPA** to add another app. Verify that it installs and opens.
+6. Review **Activity**: an attempt stays pending until installed profiles are checked. The full plan is in [TESTING.md](docs/TESTING.md).
 
-## Qué contiene la app local
+## What the local app contains
 
-| Componente | Comportamiento implementado |
+| Component | Implemented behavior |
 |---|---|
-| Inicio y Apps | Estado de cuenta, emparejamiento, conexión, apps gestionadas y caducidad registrada. |
-| Cuenta Apple | Autenticación y selección de equipo mediante SideSign; sesión y material de firma protegidos con Keychain. |
-| Instalación | Importación de IPA, aprovisionamiento, firma y transferencia mediante el motor del dispositivo. |
-| Renovación | Una app cada vez; la propia XCross Mobile se procesa al final. |
-| Política automática | Revisión con 48 horas de margen o después de cinco días, cuando la app puede ejecutarse. |
-| Recuperación | Estado persistido de intentos, esperas de reintento y verificación después de una interrupción. |
-| Verificación | Lectura de perfiles instalados; para la propia app también se comprueba el firmante real del ejecutable. |
-| Avisos | Recordatorios locales sobre el vencimiento conocido, si autorizas notificaciones. |
-| Segundo plano | Registro de una tarea de actualización; iOS decide cuándo concede tiempo para ejecutarla. |
-| Atajos | La URL `xcross://refresh` abre la app e inicia una renovación manual. |
+| Home and Apps | Account status, pairing, connection, managed apps, and recorded expiry. |
+| Apple account | Authentication and team selection through SideSign; session and signing material protected with Keychain. |
+| Installation | IPA import, provisioning, signing, and transfer through the device engine. |
+| Renewal | One app at a time; XCross Mobile itself is processed last. |
+| Automatic policy | Review with a 48-hour margin or after five days, when the app can run. |
+| Recovery | Persisted attempt state, retry waits, and verification after an interruption. |
+| Verification | Reading installed profiles; for the app itself, the real signer of the executable is also checked. |
+| Notices | Local reminders about known expiry, if you authorize notifications. |
+| Background | Registration of an update task; iOS decides when to grant time to run it. |
+| Shortcuts | The URL `xcross://refresh` opens the app and starts a manual renewal. |
 
-Los Storyboards, Core Data, widgets y App Intents de la aplicación heredada no forman parte del nuevo target local. Se conservan fuentes y avisos de la base anterior por trazabilidad; el manifiesto local compila `Mobile/Sources` y las bibliotecas indicadas en él.
+The Storyboards, Core Data, widgets, and App Intents of the inherited app are not part of the new local target. Sources and notices from the previous base are kept for traceability; the local manifest compiles `Mobile/Sources` and the libraries listed in it.
 
-## Automatización en el teléfono
+## Automation on the phone
 
-Activa la renovación automática en **Ajustes** y mantén LocalDevVPN disponible. La app revisa las firmas al abrirse y cuando iOS le concede ejecución en segundo plano.
+Enable automatic renewal in **Settings** and keep LocalDevVPN available. The app checks signatures when opened and when iOS grants background execution.
 
-Puedes añadir una oportunidad de ejecución con Atajos:
+You can add an execution opportunity with Shortcuts:
 
-1. Abre **Atajos → Automatización → Cargador → Se conecte**.
-2. Añade una acción **URL** con `xcross://refresh` y una acción **Abrir URLs**.
-3. Elige ejecución inmediata si tu versión de iOS ofrece esa opción.
+1. Open **Shortcuts → Automation → Charger → Is Connected**.
+2. Add a **URL** action with `xcross://refresh` and an **Open URLs** action.
+3. Choose immediate execution if your iOS version offers that option.
 
-Esta automatización abre XCross Mobile. Puede requerir que el teléfono esté desbloqueado y no garantiza una renovación si iOS no permite ejecutarla, falla la conexión o Apple solicita autenticación.
+This automation opens XCross Mobile. It may require the phone to be unlocked and does not guarantee a renewal if iOS does not allow it to run, the connection fails, or Apple requests authentication.
 
-**Las firmas gratuitas siguen caducando.** Si XCross Mobile vence y deja de abrir, vuelve a firmar e instalar su IPA desde Windows con la misma cuenta e identidad. Conserva la instalación existente si quieres mantener sus datos. Consulta la guía antes de cambiar de cuenta, equipo o bundle ID.
+**Free signatures still expire.** If XCross Mobile expires and stops opening, sign and install its IPA again from Windows using the same account and identity. Keep the existing installation if you want to preserve its data. Read the guide before changing account, team, or bundle ID.
 
-## Comandos principales
+## Main commands
 
 ```powershell
 xcm mobile build-doctor
@@ -101,18 +101,18 @@ xcm build --configuration debug
 xcm mobile setup .\dist\XCrossMobile.ipa
 xcm mobile doctor --ipa .\dist\XCrossMobile.ipa
 xcm mobile repair
-xcm mobile install .\MiApp.ipa
+xcm mobile install .\MyApp.ipa
 ```
 
-Importa en XCross Mobile las IPA que quieras gestionar desde el teléfono. Una instalación USB independiente no se incorpora automáticamente a su lista local.
+Import into XCross Mobile the IPA files you want to manage from the phone. An independent USB installation is not automatically added to its local list.
 
-## Documentación y atribución
+## Documentation and attribution
 
-- [Preparación y compilación local](docs/BUILD.md)
-- [Windows, instalación, diagnóstico y reparación](docs/WINDOWS.md)
-- [Plan de pruebas](docs/TESTING.md)
-- [Validación realizada y límites](docs/VALIDATION.md)
-- [Avisos y procedencia](NOTICE.md)
-- [Licencia AGPL-3.0](LICENSE)
+- [Local preparation and build](docs/BUILD.md)
+- [Windows, installation, diagnostics, and repair](docs/WINDOWS.md)
+- [Test plan](docs/TESTING.md)
+- [Validation performed and limits](docs/VALIDATION.md)
+- [Notices and provenance](NOTICE.md)
+- [AGPL-3.0 License](LICENSE)
 
-XCross Mobile es un derivado independiente basado en trabajo de **SideStore/AltStore**, **SideSign**, **Minimuxer** y sus dependencias. No es una distribución oficial de esos proyectos. Se conservan sus avisos y el código correspondiente. Las revisiones de origen están en `upstream.lock.json`; el README original está en `docs/UPSTREAM_README.md`.
+XCross Mobile is an independent derivative based on work from **SideStore/AltStore**, **SideSign**, **Minimuxer**, and their dependencies. It is not an official distribution of those projects. Their notices and corresponding code are preserved. Source revisions are in `upstream.lock.json`; the original README is in `docs/UPSTREAM_README.md`.
