@@ -512,6 +512,9 @@ final class XCrossMobileModel: ObservableObject {
         if let localized = (error as? LocalizedError)?.errorDescription,
            !localized.isEmpty {
             let detail = String(localized.prefix(360))
+            if detail.contains("401") || detail.localizedCaseInsensitiveContains("unauthorized") {
+                return "Apple rechazó la sesión (401). Comprueba la contraseña, desactiva la VPN durante el inicio de sesión y vuelve a intentarlo; si pide código, introdúcelo aquí."
+            }
             return "Apple/servicio: \(detail)"
         }
         if (error as NSError).domain == NSURLErrorDomain { return "La conexión de red falló. Revisa Internet y vuelve a intentarlo." }

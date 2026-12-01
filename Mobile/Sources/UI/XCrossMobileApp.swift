@@ -111,8 +111,7 @@ private struct XCrossRootView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Image(systemName: "arrow.triangle.2.circlepath.icloud.fill")
-                        .font(.system(size: 40)).foregroundStyle(.white.opacity(0.9))
+                    XCrossLogo(size: 58)
                     Text("Tus apps, al día.").font(.largeTitle.bold())
                     Text("Firma y renueva desde tu iPhone con tu cuenta de Apple.")
                         .font(.subheadline).foregroundStyle(.white.opacity(0.85))
@@ -126,8 +125,18 @@ private struct XCrossRootView: View {
                 }
                 .padding(24).frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(.white)
-                .background(LinearGradient(colors: [.indigo, .blue], startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: 24))
+                .background {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .fill(LinearGradient(colors: [Color(red: 0.55, green: 0.75, blue: 1), .blue, .indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.82))
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .stroke(.white.opacity(0.22), lineWidth: 1)
+                        }
+                }
 
                 VStack(spacing: 0) {
                     readinessRow("Cuenta de Apple", detail: model.selectedTeam?.name ?? "Inicia sesión en Ajustes",
@@ -225,6 +234,8 @@ private struct XCrossRootView: View {
             }
         }
         .navigationTitle("Mis apps")
+        .scrollContentBackground(.hidden)
+        .background(XCrossAuroraBackground())
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { beginImport(.ipa) } label: { Image(systemName: "plus") }
@@ -254,11 +265,52 @@ private struct XCrossRootView: View {
             }
         }
         .navigationTitle("Actividad")
+        .scrollContentBackground(.hidden)
+        .background(XCrossAuroraBackground())
     }
 
     private func beginImport(_ kind: XCrossImportKind) {
         importKind = kind
         isImporting = true
+    }
+}
+
+private struct XCrossLogo: View {
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.07, green: 0.07, blue: 0.12), Color(red: 0.03, green: 0.03, blue: 0.05)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).stroke(.white.opacity(0.16), lineWidth: 1))
+            // The original XCross mark: two crossing, arrow-ended ribbons.
+            ZStack {
+                XCrossRibbon(angle: 45)
+                XCrossRibbon(angle: -45)
+            }
+            .frame(width: size * 0.72, height: size * 0.72)
+            .foregroundStyle(LinearGradient(colors: [Color(red: 0.72, green: 0.87, blue: 1), .blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .frame(width: size, height: size)
+        .shadow(color: .blue.opacity(0.35), radius: 12)
+        .accessibilityLabel("XCross")
+    }
+}
+
+private struct XCrossRibbon: Shape {
+    let angle: Double
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height
+        p.move(to: CGPoint(x: w * 0.06, y: h * 0.42))
+        p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.42))
+        p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.20))
+        p.addLine(to: CGPoint(x: w * 0.98, y: h * 0.50))
+        p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.80))
+        p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.58))
+        p.addLine(to: CGPoint(x: w * 0.06, y: h * 0.58))
+        p.closeSubpath()
+        return p.applying(CGAffineTransform(translationX: w / 2, y: h / 2).rotated(by: angle * .pi / 180).translatedBy(x: -w / 2, y: -h / 2))
     }
 }
 
@@ -357,7 +409,20 @@ private struct XCrossSettingsView: View {
             }
         }
         .navigationTitle("Ajustes")
+        .scrollContentBackground(.hidden)
+        .background(XCrossAuroraBackground())
         .onAppear { port = String(model.state.settings.remotePairingPort) }
+    }
+}
+
+private struct XCrossAuroraBackground: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.035, green: 0.035, blue: 0.055)
+            Circle().fill(Color.blue.opacity(0.18)).frame(width: 280).blur(radius: 70).offset(x: 130, y: -260)
+            Circle().fill(Color.indigo.opacity(0.14)).frame(width: 240).blur(radius: 70).offset(x: -150, y: 240)
+        }
+        .ignoresSafeArea()
     }
 }
 

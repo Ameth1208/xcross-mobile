@@ -49,6 +49,11 @@ actor XCrossSigningEngine {
                 accountRepairHandler: DeveloperPortal.AccountRepairHandler? = nil) async throws -> XCrossSigningAccount {
         try beginOperation()
         defer { isBusy = false }
+        // Apple can reject a cached ADI/Anisette blob with HTTP 401 after a
+        // desktop login or device restore. Force a fresh provisioning record
+        // for an explicit login instead of retrying the stale identity.
+        try? XCrossSecureStore.delete("anisette-adi-blob")
+        anisetteProvider?.clearCache()
         let anisette = try await freshAnisette()
         let repair: DeveloperPortal.AccountRepairHandler = accountRepairHandler ?? { _, _ in .cancel }
         let auth = try await portal.authenticate(
