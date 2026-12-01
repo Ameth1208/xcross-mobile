@@ -4,7 +4,6 @@ import CryptoKit
 import Network
 import UIKit
 import Minimuxer
-import MinimuxerCommon
 import SideSign
 
 struct XCrossConnectedDevice: Sendable {
