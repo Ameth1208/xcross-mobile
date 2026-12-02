@@ -11,6 +11,7 @@ let package = Package(
     products: [
         .library(
             name: "DeviceGatewayAPI",
+            type: .static,
             targets: ["DeviceGatewayAPI"]
         ),
         .library(
