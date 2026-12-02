@@ -9,6 +9,11 @@
 import Foundation
 @_exported import MinimuxerCommon
 
+// Re-export common pairing types through the gateway API so downstream
+// clients can use them without linking the common product separately.
+public typealias GatewayPairingProtocol = MinimuxerCommon.PairingProtocol
+public typealias GatewayPairingFileParser = MinimuxerCommon.PairingFileParser
+
 public struct PairedDeviceRecord: Sendable {
     public let name: String
     public let model: String

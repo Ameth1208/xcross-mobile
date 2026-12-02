@@ -37,7 +37,6 @@ let package = Package(
         .target(
             name: "Minimuxer",
             dependencies: [
-                .product(name: "MinimuxerCommon", package: "Common"),
                 .product(name: "DeviceGatewayAPI", package: "DeviceGateway"),
                 .product(name: "IdeviceGateway-Dynamic", package: "DeviceGateway"),
                 "EMProxy",

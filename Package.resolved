@@ -2,9 +2,18 @@
   "originHash" : "034ce47ec56d981dc322f1cc380ee08b9880e7eee718ddc9596aaee6c508c1ae",
   "pins" : [
     {
+      "identity" : "anisettekit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mahee96/AnisetteKit.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "df03e9bfed8cb47a2aacfef6b8d0ad590c425eca"
+      }
+    },
+    {
       "identity" : "codesignkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/mahee96/CodeSignKit.git",
+      "location" : "https://github.com/mahee96/CodeSignKit",
       "state" : {
         "branch" : "main",
         "revision" : "d0c67710fda9a2646b9e829cb2cf443892728371"

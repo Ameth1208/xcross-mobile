@@ -9,9 +9,13 @@
 import Foundation
 import Combine
 import Network
-@_exported import MinimuxerCommon
 public import DeviceGatewayAPI
 import IdeviceGateway
+
+// Re-export the pairing API for app clients without requiring a second
+// top-level package product in the application target.
+public typealias PairingFileParser = GatewayPairingFileParser
+public typealias PairingProtocol = GatewayPairingProtocol
 
 public enum MinimuxerComponent: String {
     case heartbeat
