@@ -81,7 +81,6 @@ let package = Package(
             name: "IdeviceGateway",
             dependencies: [
                 "DeviceGatewayAPI",
-                .product(name: "MinimuxerCommon", package: "Common"),
                 "IDevice"
             ],
             path: "idevice"

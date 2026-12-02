@@ -12,7 +12,6 @@ import Network
 @_exported import MinimuxerCommon
 public import DeviceGatewayAPI
 import IdeviceGateway
-import LibimobiledeviceGateway
 
 public enum MinimuxerComponent: String {
     case heartbeat
@@ -241,7 +240,10 @@ public final class Minimuxer: MinimuxerFacade, @unchecked Sendable {
     private static func makeGateway(for backend: GatewayBackend) -> any DeviceGatewayAPI {
         switch backend {
             case .libimobiledevice:
-                return LibimobiledeviceGateway()
+                // The iOS app uses the IDevice backend. Keep the enum value
+                // for compatibility while avoiding a second USB gateway in
+                // the application package.
+                return IdeviceGateway()
             case .idevice:
                 return IdeviceGateway()
         }

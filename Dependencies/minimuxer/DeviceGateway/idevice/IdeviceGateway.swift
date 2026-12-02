@@ -9,7 +9,7 @@
 import Foundation
 import IDevice
 import DeviceGatewayAPI
-import MinimuxerCommon
+import DeviceGatewayAPI
 
 internal final class IdeviceGatewayError: DeviceGatewayError, @unchecked Sendable {
     override var errorDescription: String? {

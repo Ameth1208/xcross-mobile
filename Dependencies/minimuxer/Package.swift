@@ -40,7 +40,6 @@ let package = Package(
                 .product(name: "MinimuxerCommon", package: "Common"),
                 .product(name: "DeviceGatewayAPI", package: "DeviceGateway"),
                 .product(name: "IdeviceGateway-Dynamic", package: "DeviceGateway"),
-                .product(name: "LibimobiledeviceGateway-Dynamic", package: "DeviceGateway"),
                 "EMProxy",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ],

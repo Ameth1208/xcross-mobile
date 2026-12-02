@@ -24,7 +24,6 @@ let package = Package(
             dependencies: [
                 .product(name: "SideSign", package: "sidesign"),
                 .product(name: "Minimuxer", package: "minimuxer"),
-                .product(name: "DeviceGatewayAPI", package: "devicegateway"),
                 .product(name: "CodeSignKit", package: "codesignkit")
             ],
             path: "Mobile/Sources",
