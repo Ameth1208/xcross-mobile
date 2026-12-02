@@ -12,7 +12,6 @@ let package = Package(
     dependencies: [
         .package(path: "Dependencies/SideSign"),
         .package(path: "Dependencies/minimuxer"),
-        .package(path: "Dependencies/minimuxer/Common"),
         .package(path: "Dependencies/minimuxer/DeviceGateway"),
         // The local preparer freezes this branch and every transitive dependency
         // to the upstream.lock.json revisions before xtool resolves the graph.

@@ -14,6 +14,11 @@ let package = Package(
             targets: ["DeviceGatewayAPI"]
         ),
         .library(
+            name: "DeviceGatewayAPI-Dynamic",
+            type: .dynamic,
+            targets: ["DeviceGatewayAPI"]
+        ),
+        .library(
             name: "IdeviceGateway",
             targets: ["IdeviceGateway"]
         ),
