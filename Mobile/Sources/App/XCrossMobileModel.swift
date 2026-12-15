@@ -26,6 +26,9 @@ final class XCrossMobileModel: ObservableObject {
     @Published private(set) var phase = "Preparando XCross Mobile…"
     @Published private(set) var hasPairing = false
     @Published private(set) var connectionStatus = "Sin comprobar"
+    @Published private(set) var isPairing = false
+    @Published private(set) var pairingMessage = ""
+    @Published private(set) var pairingPIN: String?
     @Published private(set) var needsReturnHome = false
     @Published var errorMessage: String?
     @Published var verificationPrompt: XCrossVerificationPrompt?
@@ -39,6 +42,7 @@ final class XCrossMobileModel: ObservableObject {
     private var currentTask: Task<Bool, Never>?
     private var verification: CheckedContinuation<TwoFactorResponse, Never>?
     private var repair: CheckedContinuation<AccountRepairDecision, Never>?
+    private var pairingBackgroundTask = UIBackgroundTaskIdentifier.invalid
 
     var selectedTeam: XCrossSigningTeam? {
         account?.teams.first { $0.identifier == account?.selectedTeamIdentifier }
@@ -49,6 +53,10 @@ final class XCrossMobileModel: ObservableObject {
             state.pending[$0.id.uuidString] != nil || XCrossRefreshPolicy.standard.isDue(
                 expirationDate: $0.expirationDate, refreshedDate: $0.refreshedAt)
         }.count
+    }
+
+    func iconURL(for application: XCrossManagedApplication) -> URL? {
+        store?.iconURL(named: application.iconFileName)
     }
 
     func startup() async {
@@ -64,8 +72,10 @@ final class XCrossMobileModel: ObservableObject {
             catch { errorMessage = Self.friendly(error) }
             state = store.state
             hasPairing = transport.hasPairing
+            connectionStatus = hasPairing ? "Sin comprobar" : "Listo para enlazar"
             account = try await engine.account()
             try mergeInstalledHost()
+            await restoreMissingAppIcons()
             phase = "Listo"
             await scheduleNotifications()
             XCrossBackgroundRefresh.schedule()
@@ -85,9 +95,104 @@ final class XCrossMobileModel: ObservableObject {
                 hasPairing = transport.hasPairing
             } catch { errorMessage = Self.friendly(error) }
         }
-        if state.settings.automaticRefresh, account != nil, hasPairing {
+        guard hasPairing else {
+            connectionStatus = "Listo para enlazar"
+            return
+        }
+        let connected = await checkConnection(showError: false)
+        if connected,
+           !ProcessInfo.processInfo.arguments.contains("--xcross-network-diagnostics"),
+           state.settings.automaticRefresh, account != nil {
             _ = await refresh(manual: false)
         }
+    }
+
+    func startOnDevicePairing() async {
+        await startup()
+        guard !isBusy, !isPairing, let transport else { return }
+
+        pairingPIN = nil
+        pairingMessage = "Iniciando emparejamiento seguro…"
+        connectionStatus = "Esperando autorización en Ajustes"
+        isPairing = true
+
+        let notifications = UNUserNotificationCenter.current()
+        _ = try? await notifications.requestAuthorization(options: [.alert, .sound])
+
+        pairingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "XCross pairing") { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.pairingMessage = "Vuelve pronto a XCross para terminar el emparejamiento."
+                self.endPairingBackgroundTask()
+            }
+        }
+
+        pairingMessage = "Abre Ajustes → Privacidad y seguridad → Modo de desarrollador y elige “Emparejar con XCross Mobile en este iPhone”."
+        do {
+            try transport.startOnDevicePairing(
+                onReady: { [weak self] in
+                    self?.pairingMessage = "XCross Mobile está listo. Autorízalo desde Ajustes → Privacidad y seguridad → Modo de desarrollador."
+                },
+                onPIN: { [weak self] pin in
+                    guard let self else { return }
+                    self.pairingPIN = pin
+                    self.pairingMessage = "Escribe este código en la solicitud de emparejamiento de Ajustes."
+                    let content = UNMutableNotificationContent()
+                    content.title = "Código de XCross Mobile"
+                    content.body = "Escribe \(pin) en Ajustes para enlazar este iPhone."
+                    content.sound = .default
+                    let request = UNNotificationRequest(identifier: "xcross.pairing.pin", content: content, trigger: nil)
+                    Task { try? await notifications.add(request) }
+                },
+                completion: { [weak self] result in
+                    guard let self else { return }
+                    self.isPairing = false
+                    self.pairingPIN = nil
+                    self.endPairingBackgroundTask()
+                    switch result {
+                    case .success:
+                        self.hasPairing = true
+                        self.connectionStatus = "Emparejamiento guardado"
+                        self.pairingMessage = "iPhone enlazado. Activando LocalDevVPN…"
+                        self.activateLocalVPN()
+                    case .failure(let error):
+                        self.connectionStatus = "No se pudo enlazar"
+                        self.pairingMessage = Self.friendly(error)
+                        self.errorMessage = Self.friendly(error)
+                    }
+                }
+            )
+        } catch {
+            isPairing = false
+            endPairingBackgroundTask()
+            connectionStatus = "No se pudo enlazar"
+            pairingMessage = Self.friendly(error)
+            errorMessage = Self.friendly(error)
+        }
+    }
+
+    func activateLocalVPN() {
+        guard !isBusy, !isPairing else { return }
+        guard let url = URL(string: "localdevvpn://enable?scheme=xcross"),
+              let appURL = URL(string: "localdevvpn://") else { return }
+        guard UIApplication.shared.canOpenURL(appURL) else {
+            errorMessage = "Instala LocalDevVPN desde App Store y vuelve a tocar “Activar conexión local”."
+            return
+        }
+        connectionStatus = "Abriendo LocalDevVPN…"
+        UIApplication.shared.open(url) { [weak self] success in
+            guard !success else { return }
+            Task { @MainActor in
+                self?.connectionStatus = "No se pudo abrir LocalDevVPN"
+                self?.errorMessage = "No se pudo iniciar LocalDevVPN. Ábrela y activa su conexión."
+            }
+        }
+    }
+
+    private func endPairingBackgroundTask() {
+        guard pairingBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(pairingBackgroundTask)
+        pairingBackgroundTask = .invalid
     }
 
     private func mergeInstalledHost() throws {
@@ -105,6 +210,19 @@ final class XCrossMobileModel: ObservableObject {
             } else {
                 state.applications.append(XCrossManagedApplication(descriptor: live, sourceArchive: nil,
                     isSelf: true, refreshedAt: Date()))
+            }
+        }
+    }
+
+    private func restoreMissingAppIcons() async {
+        guard let store else { return }
+        for app in state.applications where app.iconFileName == nil && !app.isSelf {
+            guard let archive = try? store.originalURL(named: app.sourceArchive),
+                  let data = try? await engine.iconData(sourceURL: archive),
+                  let iconName = try? store.saveAppIcon(data, for: app.id) else { continue }
+            try? persist { state in
+                guard let index = state.applications.firstIndex(where: { $0.id == app.id }) else { return }
+                state.applications[index].iconFileName = iconName
             }
         }
     }
@@ -156,8 +274,9 @@ final class XCrossMobileModel: ObservableObject {
         }
     }
 
-    func checkConnection() async {
-        _ = await perform("Comprobando conexión con el iPhone…") { [self] in
+    @discardableResult
+    func checkConnection(showError: Bool = true) async -> Bool {
+        await perform("Comprobando conexión con el iPhone…", showError: showError) { [self] in
             _ = try await connectToDevice()
             try await reconcilePending()
         }
@@ -202,6 +321,9 @@ final class XCrossMobileModel: ObservableObject {
                                                            isSelf: false, refreshedAt: .distantPast)
             let oldOriginal = app.sourceArchive
             app.sourceArchive = original
+            if let iconData = signed.iconData, let iconName = try? store.saveAppIcon(iconData, for: app.id) {
+                app.iconFileName = iconName
+            }
             try persist { state in
                 if let index = state.applications.firstIndex(where: { $0.id == app.id }) { state.applications[index] = app }
                 else { state.applications.append(app) }
@@ -226,6 +348,34 @@ final class XCrossMobileModel: ObservableObject {
             }
         }
         await scheduleNotifications()
+    }
+
+    @discardableResult
+    func removeApplication(_ applicationID: UUID, uninstallFromDevice: Bool) async -> Bool {
+        await startup()
+        guard !isBusy, let app = state.applications.first(where: { $0.id == applicationID }), !app.isSelf else {
+            return false
+        }
+        let success = await perform(uninstallFromDevice ? "Desinstalando \(app.name)…" : "Quitando \(app.name) de XCross…") { [self] in
+            guard let store else { throw XCrossMobileError.sourceMissing }
+            if uninstallFromDevice {
+                guard let transport else { throw XCrossMobileError.pairingRequired }
+                _ = try await connectToDevice()
+                try await transport.uninstallApplication(bundleIdentifier: app.descriptor.installedBundleIdentifier)
+            }
+            try persist { state in
+                state.applications.removeAll { $0.id == applicationID }
+                state.pending.removeValue(forKey: applicationID.uuidString)
+                state.activity.append(XCrossActivity(applicationName: app.name, result: .verified,
+                    message: uninstallFromDevice
+                        ? "App desinstalada del iPhone y retirada de XCross."
+                        : "App retirada de XCross; sigue instalada en el iPhone."))
+            }
+            try? store.removeOriginal(named: app.sourceArchive)
+            try? store.removeIcon(named: app.iconFileName)
+        }
+        await scheduleNotifications()
+        return success
     }
 
     @discardableResult
@@ -281,6 +431,13 @@ final class XCrossMobileModel: ObservableObject {
                         let signed = try await engine.sign(sourceURL: source, deviceUDID: device.udid, deviceName: device.name,
                             preferredBundleIdentifier: app.descriptor.installedBundleIdentifier, isSelf: app.isSelf)
                         defer { try? FileManager.default.removeItem(at: signed.workspaceURL) }
+                        if let iconData = signed.iconData,
+                           let iconName = try? store.saveAppIcon(iconData, for: app.id) {
+                            try persist { state in
+                                guard let index = state.applications.firstIndex(where: { $0.id == app.id }) else { return }
+                                state.applications[index].iconFileName = iconName
+                            }
+                        }
                         try Task.checkCancellation()
                         try beginPending(app: app, expected: signed.descriptor, action: .install,
                             previousExpiration: unresolvedInstall ? nil : app.expirationDate)
@@ -335,6 +492,9 @@ final class XCrossMobileModel: ObservableObject {
             return device
         } catch {
             connectionStatus = "Sin conexión"
+            if ProcessInfo.processInfo.arguments.contains("--xcross-network-diagnostics") {
+                print("[XCross connection] \(String(reflecting: error))")
+            }
             throw error
         }
     }
@@ -388,9 +548,18 @@ final class XCrossMobileModel: ObservableObject {
             state.applications[index].nextRetryAt = XCrossRefreshPolicy.standard.retryDate(
                 failureCount: state.applications[index].failureCount, expirationDate: app.expirationDate)
             let pending = state.pending[app.id.uuidString] != nil
+            let activityMessage: String
+            if Self.isFreeProfileAppLimit(error) {
+                activityMessage = "Apple alcanzó el límite de apps con perfiles gratuitos. Libera un espacio y vuelve a intentarlo."
+            } else if error is CancellationError {
+                activityMessage = "Operación interrumpida; se comprobará antes de reintentar."
+            } else if error is MinimuxerError {
+                activityMessage = "No se pudo confirmar por la conexión local. Comprueba LocalDevVPN y vuelve a intentarlo."
+            } else {
+                activityMessage = "La operación no se completó. Abre los detalles para revisar el error y reintentar."
+            }
             state.activity.append(XCrossActivity(applicationName: app.name, result: pending ? .pending : .failed,
-                message: error is CancellationError ? "Operación interrumpida; se comprobará antes de reintentar." :
-                    "No se pudo confirmar la renovación. Revisa cuenta, conexión y emparejamiento."))
+                message: activityMessage))
         }
     }
 
@@ -503,11 +672,14 @@ final class XCrossMobileModel: ObservableObject {
         if error is CancellationError { return "La operación se interrumpió y queda pendiente de comprobar." }
         if let error = error as? XCrossMobileError { return error.localizedDescription }
         if let error = error as? XCrossSigningError { return error.localizedDescription }
+        if isFreeProfileAppLimit(error) {
+            return "Apple rechazó la instalación porque este iPhone llegó al límite de apps con perfiles gratuitos. Elimina una app instalada con ese perfil e inténtalo de nuevo con “Reintentar instalación”. La conexión local sí está funcionando."
+        }
         if let error = error as? DeveloperPortalError {
             return "Apple: \(error.localizedDescription)"
         }
         if error is MinimuxerError {
-            return "No se pudo conectar con este iPhone. Activa LocalDevVPN y Wi-Fi, permite el acceso a la red local y comprueba el emparejamiento."
+            return "No se pudo completar la operación con el iPhone por LocalDevVPN. Comprueba la conexión en Ajustes; si la app quedó pendiente, usa “Reintentar instalación” después de corregir el problema."
         }
         if let localized = (error as? LocalizedError)?.errorDescription,
            !localized.isEmpty {
@@ -519,5 +691,11 @@ final class XCrossMobileModel: ObservableObject {
         }
         if (error as NSError).domain == NSURLErrorDomain { return "La conexión de red falló. Revisa Internet y vuelve a intentarlo." }
         return "No se pudo completar la operación. Revisa la cuenta de Apple, el equipo seleccionado y la conexión; vuelve a iniciar sesión si hace falta."
+    }
+
+    private static func isFreeProfileAppLimit(_ error: Error) -> Bool {
+        guard let minimuxer = error as? MinimuxerError,
+              case .installApp(let detail) = minimuxer else { return false }
+        return detail.localizedCaseInsensitiveContains("maximum number of installed apps using a free developer profile")
     }
 }

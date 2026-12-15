@@ -5,6 +5,7 @@ struct XCrossManagedApplication: Codable, Identifiable, Sendable {
     var id: UUID = UUID()
     var descriptor: XCrossAppDescriptor
     var sourceArchive: String?
+    var iconFileName: String?
     var isSelf: Bool
     var refreshedAt: Date
     var failureCount: Int = 0
@@ -71,8 +72,8 @@ enum XCrossMobileError: LocalizedError {
         switch self {
         case .message(let message): return message
         case .storageVersion: return "El estado guardado pertenece a otra versión. Conserva los datos y actualiza la app."
-        case .pairingRequired: return "Falta el emparejamiento. Ejecuta xcm mobile setup desde Windows o importa el archivo de este iPhone."
-        case .invalidPairing: return "El archivo de emparejamiento no tiene un formato válido."
+        case .pairingRequired: return "Este iPhone aún no está enlazado. Usa “Conectar este iPhone” en Inicio y autorízalo una vez en Ajustes."
+        case .invalidPairing: return "No se pudo leer la autorización de este iPhone. Vuelve a enlazarlo desde Inicio → Conectar este iPhone."
         case .deviceMismatch: return "El emparejamiento corresponde a otro dispositivo. Vuelve a prepararlo para este iPhone."
         case .profileUnverified: return "La operación sigue pendiente: no se pudo confirmar el perfil nuevo en el iPhone."
         case .sourceMissing: return "Falta la IPA original. Impórtala otra vez para poder firmarla."
@@ -89,6 +90,7 @@ enum XCrossMobileError: LocalizedError {
 final class XCrossMobileStore {
     let root: URL
     let originals: URL
+    private let icons: URL
     let pairingURL: URL
     private let stateURL: URL
     private(set) var state: XCrossMobileState
@@ -97,10 +99,12 @@ final class XCrossMobileStore {
         root = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("XCrossMobile", isDirectory: true)
         originals = root.appendingPathComponent("Originals", isDirectory: true)
+        icons = root.appendingPathComponent("AppIcons", isDirectory: true)
         pairingURL = root.appendingPathComponent("pairing.plist")
         stateURL = root.appendingPathComponent("state.json")
         try Self.prepareDirectory(root)
         try Self.prepareDirectory(originals)
+        try Self.prepareDirectory(icons)
         if FileManager.default.fileExists(atPath: stateURL.path) {
             state = try JSONDecoder().decode(XCrossMobileState.self, from: Data(contentsOf: stateURL))
             guard state.schemaVersion == 1 else { throw XCrossMobileError.storageVersion }
@@ -155,6 +159,33 @@ final class XCrossMobileStore {
             throw XCrossMobileError.sourceMissing
         }
         return url
+    }
+
+    func removeOriginal(named name: String?) throws {
+        guard name != nil else { return }
+        try FileManager.default.removeItem(at: originalURL(named: name))
+    }
+
+    func removeIcon(named name: String?) throws {
+        guard let url = iconURL(named: name) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    func saveAppIcon(_ data: Data, for applicationID: UUID) throws -> String {
+        let signature = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        guard data.count <= 2 * 1024 * 1024, data.starts(with: signature) else {
+            throw XCrossMobileError.message("El icono de la app no es un PNG válido.")
+        }
+        let name = applicationID.uuidString + ".png"
+        try Self.writePrivate(data, to: icons.appendingPathComponent(name))
+        return name
+    }
+
+    func iconURL(named name: String?) -> URL? {
+        guard let name, let identifier = UUID(uuidString: String(name.dropLast(4))),
+              name == identifier.uuidString + ".png" else { return nil }
+        let url = icons.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     static func prepareDirectory(_ url: URL) throws {

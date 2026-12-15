@@ -11,9 +11,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.xcross.mobile</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>es</string>
     <key>CFBundlePackageType</key>
@@ -42,6 +42,7 @@
     <string>XCross Mobile utiliza la conexión VPN local para instalar y renovar tus apps en este iPhone.</string>
     <key>NSBonjourServices</key>
     <array>
+        <string>_remotepairing-pairable-host._tcp</string>
         <string>_remotepairing._tcp</string>
         <string>_apple-mobdev2._tcp</string>
     </array>

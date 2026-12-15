@@ -33,7 +33,16 @@ final class XCrossDeviceTransport {
             throw XCrossMobileError.invalidPairing
         }
         let source = try Data(contentsOf: url)
-        guard var plist = try PropertyListSerialization.propertyList(from: source, options: [], format: nil) as? [String: Any] else {
+        guard let content = String(data: source, encoding: .utf8) else {
+            throw XCrossMobileError.invalidPairing
+        }
+        return try importPairing(content: content)
+    }
+
+    @discardableResult
+    func importPairing(content: String) throws -> String {
+        guard let source = content.data(using: .utf8),
+              var plist = try PropertyListSerialization.propertyList(from: source, options: [], format: nil) as? [String: Any] else {
             throw XCrossMobileError.invalidPairing
         }
         // pymobiledevice3 remote pair-host uses this spelling; the gateway expects identifier.
@@ -51,6 +60,53 @@ final class XCrossDeviceTransport {
         startedFingerprint = nil
         connectedUDID = nil
         return parsed.mode.rawValue
+    }
+
+    func startOnDevicePairing(
+        onReady: @escaping @MainActor () -> Void,
+        onPIN: @escaping @MainActor (String) -> Void,
+        completion: @escaping @MainActor (Result<Void, Error>) -> Void
+    ) throws {
+        let directory = store.root.appendingPathComponent("PairingSetup", isDirectory: true)
+        try XCrossMobileStore.prepareDirectory(directory)
+        let outputURL = directory.appendingPathComponent("pairing.plist")
+        try? FileManager.default.removeItem(at: outputURL)
+
+        let pairing = muxer.wirelessPair
+        pairing.onReadyToPair = { _, _ in
+            Task { @MainActor in onReady() }
+        }
+        pairing.onPinReceived = { pin in
+            Task { @MainActor in onPIN(pin) }
+        }
+        pairing.start(
+            hostName: "XCross Mobile",
+            hostModel: "Mac17,7",
+            outPath: directory.path,
+            resolveFileName: { _, _ in "pairing.plist" }
+        ) { [weak self] result in
+            Task { @MainActor in
+                guard let self else {
+                    completion(.failure(XCrossMobileError.message("XCross cerró la sesión de emparejamiento.")))
+                    return
+                }
+
+                pairing.onReadyToPair = nil
+                pairing.onPinReceived = nil
+                switch result {
+                case .success(let pairedDevice):
+                    do {
+                        _ = try self.importPairing(content: pairedDevice.pairingFile.rawContent)
+                        try? FileManager.default.removeItem(at: outputURL)
+                        completion(.success(()))
+                    } catch {
+                        completion(.failure(error))
+                    }
+                case .failure(let error):
+                    completion(.failure(error))
+                }
+            }
+        }
     }
 
     /// This is the single transfer filename used by xcm mobile setup/repair.
@@ -88,7 +144,7 @@ final class XCrossDeviceTransport {
         guard hasPairing else { throw XCrossMobileError.pairingRequired }
         let content = try String(contentsOf: store.pairingURL, encoding: .utf8)
         let parsed = try PairingFileParser.parse(content: content)
-        let fingerprint = SHA256.hash(data: Data((content + "\(settings.wireGuardProxy):\(settings.remotePairingPort)").utf8))
+        let fingerprint = SHA256.hash(data: Data((content + "\(settings.remotePairingPort)").utf8))
             .map { String(format: "%02x", $0) }.joined()
         if let task = bootTask {
             try await task.value
@@ -97,8 +153,9 @@ final class XCrossDeviceTransport {
         }
         if startedFingerprint == fingerprint, muxer.core.isPairingFileLoaded { return }
         let task = Task { @MainActor [self] in
-            muxer.core.setLogging(false)
-            muxer.gateway.setLogging(false)
+            let diagnostics = ProcessInfo.processInfo.arguments.contains("--xcross-network-diagnostics")
+            muxer.core.setLogging(diagnostics)
+            muxer.gateway.setLogging(diagnostics)
             let port: UInt16
             if settings.remotePairingPort > 0 {
                 port = settings.remotePairingPort
@@ -120,11 +177,9 @@ final class XCrossDeviceTransport {
                     return ServicePort(protocolType: .rppairing, port: discovered)
                 }
             ))
-            if settings.wireGuardProxy {
-                try await muxer.emproxy.start()
-            } else {
-                try? await muxer.emproxy.stop()
-            }
+            // LocalDevVPN owns the tunnel. Older saved WireGuard preferences
+            // must not start the separate, unconfigured EMProxy server.
+            try? await muxer.emproxy.stop()
             let mounts = store.root.appendingPathComponent("DeviceSupport", isDirectory: true)
             try XCrossMobileStore.prepareDirectory(mounts)
             try await muxer.core.start(pairingFile: content, mountPath: mounts.path, preferred: parsed.mode)
@@ -157,6 +212,12 @@ final class XCrossDeviceTransport {
             try Task.checkCancellation()
             try await muxer.core.installProvisioningProfile(profile: component.profileData)
         }
+    }
+
+    func uninstallApplication(bundleIdentifier: String) async throws {
+        try Task.checkCancellation()
+        try await muxer.core.removeApp(bundleId: bundleIdentifier)
+        try Task.checkCancellation()
     }
 
     func verify(_ expected: XCrossAppDescriptor, laterThan oldDate: Date?) async throws {
