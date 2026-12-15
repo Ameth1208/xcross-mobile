@@ -57,9 +57,10 @@ The wizard uses XCross authentication, requests a new signature, installs a prep
 1. Install **LocalDevVPN** from the link in the [SideStore documentation](https://docs.sidestore.io/docs/installation/prerequisites.html) and enable its connection. Use Wi-Fi for the first test.
 2. If iOS requests it, authorize the developer and enable Developer Mode.
 3. Open XCross Mobile and go to **Settings**. Sign in with the same Apple account and select the same team used on Windows. The PC and iPhone sessions are independent.
-4. Check the local connection and tap **Renew apps**. If XCross Mobile is reinstalled, follow the prompt to go to Home and reopen it afterward.
-5. Use **Install an IPA** to add another app. Verify that it installs and opens.
-6. Review **Activity**: an attempt stays pending until installed profiles are checked. The full plan is in [TESTING.md](docs/TESTING.md).
+4. To pair from the iPhone, tap **Enlazar** on Home and wait for “XCross está listo.” Then open **Settings → Privacy & Security → Developer Mode → Paired Macs** and tap **XCross Mobile**. The PIN is generated when iOS starts that connection; on iOS 26+, XCross keeps the pairing active while Settings is open.
+5. Check the local connection and tap **Renew apps**. If XCross Mobile is reinstalled, follow the prompt to go to Home and reopen it afterward.
+6. Use **Install an IPA** to add another app. Verify that it installs and opens.
+7. Review **Activity**: an attempt stays pending until installed profiles are checked. The full plan is in [TESTING.md](docs/TESTING.md).
 
 ## What the local app contains
 
@@ -73,7 +74,7 @@ The wizard uses XCross authentication, requests a new signature, installs a prep
 | Recovery | Persisted attempt state, retry waits, and verification after an interruption. |
 | Verification | Reading installed profiles; for the app itself, the real signer of the executable is also checked. |
 | Notices | Local reminders about known expiry, if you authorize notifications. |
-| Background | Registration of an update task; iOS decides when to grant time to run it. |
+| Background | Update task registration plus a user-started continuous task that keeps pairing alive across Settings on iOS 26+. |
 | Shortcuts | The URL `xcross://refresh` opens the app and starts a manual renewal. |
 
 The Storyboards, Core Data, widgets, and App Intents of the inherited app are not part of the new local target. Sources and notices from the previous base are kept for traceability; the local manifest compiles `Mobile/Sources` and the libraries listed in it.

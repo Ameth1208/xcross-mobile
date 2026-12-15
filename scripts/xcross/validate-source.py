@@ -103,9 +103,11 @@ def main() -> None:
     if any(key in info for key in ("UIMainStoryboardFile", "UILaunchStoryboardName", "UIApplicationSceneManifest")):
         failures.append("The local target must not load legacy storyboards or scene delegates")
     if (info.get("UIFileSharingEnabled") is not True
-            or info.get("BGTaskSchedulerPermittedIdentifiers") != ["com.xcross.mobile.refresh"]
-            or info.get("UIBackgroundModes") != ["fetch"]):
-        failures.append("The local app is missing USB bootstrap or background refresh configuration")
+            or info.get("BGTaskSchedulerPermittedIdentifiers") != [
+                "com.xcross.mobile.refresh", "com.xcross.mobile.pairing"
+            ]
+            or info.get("UIBackgroundModes") != ["fetch", "processing"]):
+        failures.append("The local app is missing USB bootstrap, refresh, or pairing background configuration")
     with (ROOT / "Mobile/Resources/XCrossMobile.entitlements").open("rb") as source:
         if plistlib.load(source) != {"get-task-allow": True}:
             failures.append("The base local app should not request unused app-group or paid entitlements")

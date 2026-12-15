@@ -11,9 +11,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.xcross.mobile</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.0</string>
+    <string>0.3.1</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>es</string>
     <key>CFBundlePackageType</key>
@@ -33,10 +33,12 @@
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>com.xcross.mobile.refresh</string>
+        <string>com.xcross.mobile.pairing</string>
     </array>
     <key>UIBackgroundModes</key>
     <array>
         <string>fetch</string>
+        <string>processing</string>
     </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>XCross Mobile anuncia el servicio de emparejamiento en tu red local y usa LocalDevVPN para instalar y renovar apps en este iPhone.</string>

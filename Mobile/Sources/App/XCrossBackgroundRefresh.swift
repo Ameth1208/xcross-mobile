@@ -51,6 +51,35 @@ enum XCrossBackgroundRefresh {
     }
 }
 
+@MainActor
+enum XCrossPairingBackground {
+    static let identifier = "com.xcross.mobile.pairing"
+
+    static func register() {
+        guard #available(iOS 26.0, *) else { return }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            guard let task = task as? BGContinuedProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            Task { @MainActor in
+                XCrossMobileModel.shared.attachPairingBackgroundTask(task)
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    static func submit() throws {
+        let request = BGContinuedProcessingTaskRequest(
+            identifier: identifier,
+            title: "Enlazar XCross Mobile",
+            subtitle: "Esperando autorización en Ajustes"
+        )
+        request.strategy = .fail
+        try BGTaskScheduler.shared.submit(request)
+    }
+}
+
 /// Completion has a separate deadline: a native gateway call can outlive Swift
 /// cancellation. Keep the model locked until that call really exits, but always
 /// return the allotted background task promptly and leave its journal pending.
@@ -99,6 +128,7 @@ final class XCrossMobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         XCrossBackgroundRefresh.register()
+        XCrossPairingBackground.register()
         UNUserNotificationCenter.current().delegate = self
         return true
     }

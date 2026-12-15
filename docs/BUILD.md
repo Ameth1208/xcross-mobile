@@ -97,7 +97,7 @@ Un build correcto mediante `xcm build` produce:
 - `dist/build-manifest.json`, con backend local, herramientas, configuración, versión y huellas.
 - Los avisos y licencia del proyecto.
 
-La app tiene un plist estático sin Storyboard ni SceneDelegate heredado. Declara acceso local de red, el servicio Bonjour de emparejamiento, acceso a Documents para el bootstrap USB, el esquema `xcross` y la tarea `com.xcross.mobile.refresh`. Su entitlement base es `get-task-allow`; esta app no tiene widget ni necesita un grupo compartido propio.
+La app tiene un plist estático sin Storyboard ni SceneDelegate heredado. Declara acceso local de red, el servicio Bonjour de emparejamiento, acceso a Documents para el bootstrap USB, el esquema `xcross` y las tareas `com.xcross.mobile.refresh` y `com.xcross.mobile.pairing`. En iOS 26 o posterior, el emparejamiento usa una tarea continua iniciada por el botón para seguir activo al pasar a Ajustes. El código de seis dígitos lo genera el protocolo cuando iOS inicia la conexión; la tarea mantiene el servidor vivo para que ese evento pueda llegar. Su entitlement base es `get-task-allow`; esta app no tiene widget ni necesita un grupo compartido propio.
 
 xtool aplica los entitlements de `Mobile/Resources/XCrossMobile.entitlements` al empaquetar. El comando de build no usa `--sign`: esa salida todavía requiere tu firma personal de Apple. Para instalarla desde Windows:
 

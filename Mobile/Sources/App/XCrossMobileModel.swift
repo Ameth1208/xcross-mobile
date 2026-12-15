@@ -3,6 +3,7 @@ import Foundation
 import Combine
 import UIKit
 import UserNotifications
+import BackgroundTasks
 import SideSign
 import Minimuxer
 
@@ -43,6 +44,8 @@ final class XCrossMobileModel: ObservableObject {
     private var verification: CheckedContinuation<TwoFactorResponse, Never>?
     private var repair: CheckedContinuation<AccountRepairDecision, Never>?
     private var pairingBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    private var continuedPairingTask: BGTask?
+    private var pairingBackgroundTaskWarning = false
 
     var selectedTeam: XCrossSigningTeam? {
         account?.teams.first { $0.identifier == account?.selectedTeamIdentifier }
@@ -112,32 +115,34 @@ final class XCrossMobileModel: ObservableObject {
         guard !isBusy, !isPairing, let transport else { return }
 
         pairingPIN = nil
-        pairingMessage = "Iniciando emparejamiento seguro…"
+        pairingBackgroundTaskWarning = false
+        pairingMessage = "Preparando el enlace seguro…"
         connectionStatus = "Esperando autorización en Ajustes"
         isPairing = true
 
         let notifications = UNUserNotificationCenter.current()
         _ = try? await notifications.requestAuthorization(options: [.alert, .sound])
 
-        pairingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "XCross pairing") { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                self.pairingMessage = "Vuelve pronto a XCross para terminar el emparejamiento."
-                self.postPairingNotification(
-                    identifier: "xcross.pairing.expired",
-                    title: "Vuelve a XCross Mobile",
-                    body: "La espera del enlace necesita que regreses a la app."
-                )
-                self.endPairingBackgroundTask()
+        beginPairingBackgroundTask()
+        if #available(iOS 26.0, *) {
+            do {
+                try XCrossPairingBackground.submit()
+            } catch {
+                pairingBackgroundTaskWarning = true
             }
         }
 
-        pairingMessage = "Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. El PIN aparecerá aquí cuando iOS inicie el enlace."
+        pairingMessage = pairingBackgroundTaskWarning
+            ? "XCross está preparando el servicio. iOS no pudo mantenerlo en segundo plano; deja esta app abierta mientras autorizas el enlace en Ajustes."
+            : "XCross está preparando el servicio. Cuando indique que está listo, abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. iOS genera el PIN al iniciar la conexión."
         do {
             try transport.startOnDevicePairing(
                 onReady: { [weak self] in
-                    guard let self else { return }
-                    self.pairingMessage = "XCross está listo. Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. Cuando iOS inicie el enlace, el PIN aparecerá aquí."
+                    guard let self, self.isPairing else { return }
+                    self.pairingMessage = self.pairingBackgroundTaskWarning
+                        ? "XCross está listo, pero iOS no autorizó la espera en segundo plano. Deja esta app abierta mientras vas a Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile."
+                        : "XCross está listo. Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. El PIN aparecerá cuando iOS inicie el enlace."
+                    self.updatePairingBackgroundTask(progress: 10, subtitle: "Servicio listo; abre Macs enlazados")
                     self.postPairingNotification(
                         identifier: "xcross.pairing.ready",
                         title: "XCross Mobile está listo",
@@ -145,9 +150,10 @@ final class XCrossMobileModel: ObservableObject {
                     )
                 },
                 onPIN: { [weak self] pin in
-                    guard let self else { return }
+                    guard let self, self.isPairing else { return }
                     self.pairingPIN = pin
                     self.pairingMessage = "PIN recibido. Si iOS lo solicita, escríbelo en la pantalla de emparejamiento."
+                    self.updatePairingBackgroundTask(progress: 80, subtitle: "Código de emparejamiento: \(pin)")
                     self.postPairingNotification(
                         identifier: "xcross.pairing.pin",
                         title: "Código de XCross Mobile",
@@ -157,14 +163,15 @@ final class XCrossMobileModel: ObservableObject {
                 completion: { [weak self] result in
                     guard let self else { return }
                     self.isPairing = false
-                    self.endPairingBackgroundTask()
                     switch result {
                     case .success:
+                        self.finishPairingBackgroundTask(success: true)
                         self.hasPairing = true
                         self.connectionStatus = "Emparejamiento guardado"
                         self.pairingMessage = "iPhone enlazado. Activando LocalDevVPN…"
                         self.activateLocalVPN()
                     case .failure(let error):
+                        self.finishPairingBackgroundTask(success: false)
                         self.connectionStatus = "No se pudo enlazar"
                         self.pairingMessage = Self.friendly(error)
                         self.errorMessage = Self.friendly(error)
@@ -173,11 +180,77 @@ final class XCrossMobileModel: ObservableObject {
             )
         } catch {
             isPairing = false
-            endPairingBackgroundTask()
+            finishPairingBackgroundTask(success: false)
             connectionStatus = "No se pudo enlazar"
             pairingMessage = Self.friendly(error)
             errorMessage = Self.friendly(error)
         }
+    }
+
+    @available(iOS 26.0, *)
+    func attachPairingBackgroundTask(_ task: BGContinuedProcessingTask) {
+        guard isPairing else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        continuedPairingTask = task
+        task.progress.totalUnitCount = 100
+        task.progress.completedUnitCount = 1
+        task.updateTitle("Enlazando XCross Mobile", subtitle: "Esperando autorización en Ajustes")
+        task.expirationHandler = { [weak self] in
+            Task { @MainActor in self?.pairingBackgroundTaskExpired() }
+        }
+        endUIApplicationPairingTask()
+    }
+
+    private func beginPairingBackgroundTask() {
+        pairingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "XCross pairing") { [weak self] in
+            Task { @MainActor in self?.pairingBackgroundTaskExpired() }
+        }
+    }
+
+    private func updatePairingBackgroundTask(progress: Int64, subtitle: String) {
+        guard #available(iOS 26.0, *) else { return }
+        guard let task = continuedPairingTask as? BGContinuedProcessingTask else { return }
+        task.progress.completedUnitCount = progress
+        task.updateTitle("Enlazando XCross Mobile", subtitle: subtitle)
+    }
+
+    private func pairingBackgroundTaskExpired() {
+        guard isPairing else {
+            finishPairingBackgroundTask(success: false)
+            return
+        }
+        isPairing = false
+        connectionStatus = "Emparejamiento interrumpido"
+        pairingMessage = "iOS interrumpió la espera. Vuelve a XCross y vuelve a iniciar el enlace."
+        postPairingNotification(
+            identifier: "xcross.pairing.expired",
+            title: "El enlace se interrumpió",
+            body: "Vuelve a XCross Mobile para iniciar el emparejamiento otra vez."
+        )
+        finishPairingBackgroundTask(success: false)
+    }
+
+    private func finishPairingBackgroundTask(success: Bool) {
+        if #available(iOS 26.0, *) {
+            if let task = continuedPairingTask as? BGContinuedProcessingTask {
+                continuedPairingTask = nil
+                task.expirationHandler = nil
+                if success {
+                    task.progress.completedUnitCount = task.progress.totalUnitCount
+                }
+                task.setTaskCompleted(success: success)
+            }
+        }
+        endUIApplicationPairingTask()
+    }
+
+    private func endUIApplicationPairingTask() {
+        guard pairingBackgroundTask != .invalid else { return }
+        let identifier = pairingBackgroundTask
+        pairingBackgroundTask = .invalid
+        UIApplication.shared.endBackgroundTask(identifier)
     }
 
     func activateLocalVPN() {

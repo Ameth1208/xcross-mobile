@@ -219,7 +219,7 @@ private struct XCrossRootView: View {
                     .xcrossGlassButton().disabled(model.isBusy)
 
                     Button { Task { await model.startOnDevicePairing() } } label: {
-                        Label(model.isPairing ? "Esperando…" : "Código", systemImage: "qrcode")
+                        Label(model.isPairing ? "Preparando…" : "Enlazar", systemImage: "qrcode")
                             .frame(maxWidth: .infinity).padding(.vertical, 3)
                     }
                     .xcrossGlassButton().disabled(model.isBusy || model.isPairing)
@@ -1050,8 +1050,8 @@ private struct XCrossSettingsView: View {
                 Button {
                     Task { await model.startOnDevicePairing() }
                 } label: {
-                    Label(model.isPairing ? "Esperando código…" :
-                          (model.hasPairing ? "Volver a enlazar" : "Solicitar código de enlace"),
+                    Label(model.isPairing ? "Esperando autorización…" :
+                          (model.hasPairing ? "Volver a enlazar" : "Iniciar emparejamiento"),
                           systemImage: "cable.connector")
                 }
                 .disabled(model.isBusy || model.isPairing)
@@ -1069,7 +1069,7 @@ private struct XCrossSettingsView: View {
             } footer: {
                 Text(model.hasPairing
                     ? "La conexión se confirma con una lectura del iPhone, no solo por el indicador de VPN. LocalDevVPN gestiona el túnel."
-                    : "Empareja una sola vez desde Inicio. XCross guarda la autorización en este iPhone; no necesitas importar archivos.")
+                    : "El PIN aparece cuando iOS inicia la conexión. Primero inicia el enlace en Inicio; luego ve a Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile.")
             }
             .disabled(model.isBusy)
 
