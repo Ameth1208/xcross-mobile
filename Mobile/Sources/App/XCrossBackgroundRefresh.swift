@@ -2,6 +2,7 @@
 import Foundation
 import UIKit
 import BackgroundTasks
+import UserNotifications
 
 @MainActor
 final class XCrossSelfInstallAssertion {
@@ -94,11 +95,18 @@ private final class XCrossBackgroundRun {
 }
 
 @MainActor
-final class XCrossMobileAppDelegate: NSObject, UIApplicationDelegate {
+final class XCrossMobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         XCrossBackgroundRefresh.register()
+        UNUserNotificationCenter.current().delegate = self
         return true
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {

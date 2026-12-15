@@ -218,13 +218,11 @@ private struct XCrossRootView: View {
                     }
                     .xcrossGlassButton().disabled(model.isBusy)
 
-                    if model.hasPairing && model.connectionStatus != "iPhone conectado" {
-                        Button { Task { await model.startOnDevicePairing() } } label: {
-                            Label("Reparar", systemImage: "arrow.triangle.2.circlepath")
-                                .frame(maxWidth: .infinity).padding(.vertical, 3)
-                        }
-                        .xcrossGlassButton().disabled(model.isBusy || model.isPairing)
+                    Button { Task { await model.startOnDevicePairing() } } label: {
+                        Label(model.isPairing ? "Esperando…" : "Código", systemImage: "qrcode")
+                            .frame(maxWidth: .infinity).padding(.vertical, 3)
                     }
+                    .xcrossGlassButton().disabled(model.isBusy || model.isPairing)
                 }
 
                 if model.isPairing || model.pairingPIN != nil {
@@ -1049,14 +1047,14 @@ private struct XCrossSettingsView: View {
                 Button { Task { await model.checkConnection() } } label: {
                     Label("Comprobar conexión", systemImage: "arrow.triangle.2.circlepath")
                 }
-                if model.hasPairing && model.connectionStatus != "iPhone conectado" {
-                    Button {
-                        Task { await model.startOnDevicePairing() }
-                    } label: {
-                        Label(model.isPairing ? "Enlazando…" : "Reparar emparejamiento", systemImage: "cable.connector")
-                    }
-                    .disabled(model.isBusy || model.isPairing)
+                Button {
+                    Task { await model.startOnDevicePairing() }
+                } label: {
+                    Label(model.isPairing ? "Esperando código…" :
+                          (model.hasPairing ? "Volver a enlazar" : "Solicitar código de enlace"),
+                          systemImage: "cable.connector")
                 }
+                .disabled(model.isBusy || model.isPairing)
                 if model.isPairing || model.pairingPIN != nil {
                     Text(model.pairingMessage).font(.footnote).foregroundStyle(.secondary)
                     if let code = model.pairingPIN {

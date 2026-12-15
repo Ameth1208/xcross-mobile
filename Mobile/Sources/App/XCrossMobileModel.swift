@@ -123,6 +123,11 @@ final class XCrossMobileModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.pairingMessage = "Vuelve pronto a XCross para terminar el emparejamiento."
+                self.postPairingNotification(
+                    identifier: "xcross.pairing.expired",
+                    title: "Vuelve a XCross Mobile",
+                    body: "La espera del enlace necesita que regreses a la app."
+                )
                 self.endPairingBackgroundTask()
             }
         }
@@ -131,18 +136,23 @@ final class XCrossMobileModel: ObservableObject {
         do {
             try transport.startOnDevicePairing(
                 onReady: { [weak self] in
-                    self?.pairingMessage = "Servicio listo. En Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados, toca XCross Mobile. El PIN aparecerá aquí."
+                    guard let self else { return }
+                    self.pairingMessage = "XCross está listo. Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. Cuando iOS inicie el enlace, el PIN aparecerá aquí."
+                    self.postPairingNotification(
+                        identifier: "xcross.pairing.ready",
+                        title: "XCross Mobile está listo",
+                        body: "Abre Ajustes → Modo de desarrollador → Macs enlazados y toca XCross Mobile."
+                    )
                 },
                 onPIN: { [weak self] pin in
                     guard let self else { return }
                     self.pairingPIN = pin
-                    self.pairingMessage = "Escribe este código en la solicitud de emparejamiento de Ajustes."
-                    let content = UNMutableNotificationContent()
-                    content.title = "Código de XCross Mobile"
-                    content.body = "Escribe \(pin) en Ajustes para enlazar este iPhone."
-                    content.sound = .default
-                    let request = UNNotificationRequest(identifier: "xcross.pairing.pin", content: content, trigger: nil)
-                    Task { try? await notifications.add(request) }
+                    self.pairingMessage = "PIN recibido. Si iOS lo solicita, escríbelo en la pantalla de emparejamiento."
+                    self.postPairingNotification(
+                        identifier: "xcross.pairing.pin",
+                        title: "Código de XCross Mobile",
+                        body: "Tu código de emparejamiento es \(pin)."
+                    )
                 },
                 completion: { [weak self] result in
                     guard let self else { return }
@@ -150,7 +160,6 @@ final class XCrossMobileModel: ObservableObject {
                     self.endPairingBackgroundTask()
                     switch result {
                     case .success:
-                        self.pairingPIN = nil
                         self.hasPairing = true
                         self.connectionStatus = "Emparejamiento guardado"
                         self.pairingMessage = "iPhone enlazado. Activando LocalDevVPN…"
@@ -193,6 +202,16 @@ final class XCrossMobileModel: ObservableObject {
         guard pairingBackgroundTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(pairingBackgroundTask)
         pairingBackgroundTask = .invalid
+    }
+
+    private func postPairingNotification(identifier: String, title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        Task { try? await center.add(request) }
     }
 
     private func mergeInstalledHost() throws {
