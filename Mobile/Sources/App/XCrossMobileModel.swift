@@ -30,6 +30,7 @@ final class XCrossMobileModel: ObservableObject {
     @Published private(set) var isPairing = false
     @Published private(set) var pairingMessage = ""
     @Published private(set) var pairingPIN: String?
+    @Published private(set) var pairingHostName: String?
     @Published private(set) var needsReturnHome = false
     @Published var errorMessage: String?
     @Published var verificationPrompt: XCrossVerificationPrompt?
@@ -114,6 +115,8 @@ final class XCrossMobileModel: ObservableObject {
         await startup()
         guard !isBusy, !isPairing, let transport else { return }
 
+        let hostName = "XCross Mobile \(UUID().uuidString.suffix(6))"
+        pairingHostName = hostName
         pairingPIN = nil
         pairingBackgroundTaskWarning = false
         pairingMessage = "Preparando el enlace seguro…"
@@ -134,25 +137,26 @@ final class XCrossMobileModel: ObservableObject {
 
         pairingMessage = pairingBackgroundTaskWarning
             ? "XCross está preparando el servicio. iOS no pudo mantenerlo en segundo plano; deja esta app abierta mientras autorizas el enlace en Ajustes."
-            : "XCross está preparando el servicio. Cuando indique que está listo, abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. iOS genera el PIN al iniciar la conexión."
+            : "XCross está preparando el servicio seguro para anunciarse como «\(hostName)»."
         do {
             try transport.startOnDevicePairing(
+                hostName: hostName,
                 onReady: { [weak self] in
                     guard let self, self.isPairing else { return }
                     self.pairingMessage = self.pairingBackgroundTaskWarning
-                        ? "XCross está listo, pero iOS no autorizó la espera en segundo plano. Deja esta app abierta mientras vas a Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile."
-                        : "XCross está listo. Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. El PIN aparecerá cuando iOS inicie el enlace."
-                    self.updatePairingBackgroundTask(progress: 10, subtitle: "Servicio listo; abre Macs enlazados")
+                        ? "XCross está listo, pero iOS no autorizó la espera en segundo plano. Deja esta app abierta y en Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados → Otros dispositivos toca «\(hostName)»."
+                        : "XCross está listo. En Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados → Otros dispositivos toca «\(hostName)». No elijas una entrada XCross Mobile antigua; el PIN aparecerá aquí al iniciar el enlace."
+                    self.updatePairingBackgroundTask(progress: 10, subtitle: "Toca \(hostName) en Macs enlazados")
                     self.postPairingNotification(
                         identifier: "xcross.pairing.ready",
                         title: "XCross Mobile está listo",
-                        body: "Abre Ajustes → Modo de desarrollador → Macs enlazados y toca XCross Mobile."
+                        body: "En Ajustes → Modo de desarrollador → Macs enlazados → Otros dispositivos toca «\(hostName)»."
                     )
                 },
                 onPIN: { [weak self] pin in
                     guard let self, self.isPairing else { return }
                     self.pairingPIN = pin
-                    self.pairingMessage = "PIN recibido. Si iOS lo solicita, escríbelo en la pantalla de emparejamiento."
+                    self.pairingMessage = "Código recibido para «\(hostName)». Escríbelo en la pantalla de iOS si lo solicita."
                     self.updatePairingBackgroundTask(progress: 80, subtitle: "Código de emparejamiento: \(pin)")
                     self.postPairingNotification(
                         identifier: "xcross.pairing.pin",

@@ -219,7 +219,7 @@ private struct XCrossRootView: View {
                     .xcrossGlassButton().disabled(model.isBusy)
 
                     Button { Task { await model.startOnDevicePairing() } } label: {
-                        Label(model.isPairing ? "Preparando…" : "Enlazar", systemImage: "qrcode")
+                        Label(model.isPairing ? "Enlazando…" : "Enlazar", systemImage: "cable.connector")
                             .frame(maxWidth: .infinity).padding(.vertical, 3)
                     }
                     .xcrossGlassButton().disabled(model.isBusy || model.isPairing)
@@ -296,6 +296,11 @@ private struct XCrossRootView: View {
             Label(model.pairingPIN == nil ? "Enlace en curso" : "Código de emparejamiento",
                   systemImage: "cable.connector")
                 .font(.headline)
+            if let hostName = model.pairingHostName {
+                LabeledContent("Selecciona esta entrada", value: hostName)
+                    .font(.subheadline.weight(.semibold))
+                    .textSelection(.enabled)
+            }
             Text(model.pairingMessage)
                 .font(.subheadline).foregroundStyle(.secondary)
             if let code = model.pairingPIN {
@@ -1057,6 +1062,11 @@ private struct XCrossSettingsView: View {
                 .disabled(model.isBusy || model.isPairing)
                 if model.isPairing || model.pairingPIN != nil {
                     Text(model.pairingMessage).font(.footnote).foregroundStyle(.secondary)
+                    if let hostName = model.pairingHostName {
+                        LabeledContent("Entrada actual", value: hostName)
+                            .font(.subheadline.weight(.semibold))
+                            .textSelection(.enabled)
+                    }
                     if let code = model.pairingPIN {
                         Text(code).font(.title2.monospacedDigit().bold()).textSelection(.enabled)
                     } else if model.isPairing {
@@ -1069,7 +1079,7 @@ private struct XCrossSettingsView: View {
             } footer: {
                 Text(model.hasPairing
                     ? "La conexión se confirma con una lectura del iPhone, no solo por el indicador de VPN. LocalDevVPN gestiona el túnel."
-                    : "El PIN aparece cuando iOS inicia la conexión. Primero inicia el enlace en Inicio; luego ve a Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile.")
+                    : "Inicia el enlace en Inicio y toca la entrada con el nombre único que XCross muestra. Las entradas XCross Mobile de intentos anteriores ya no sirven.")
             }
             .disabled(model.isBusy)
 

@@ -63,6 +63,7 @@ final class XCrossDeviceTransport {
     }
 
     func startOnDevicePairing(
+        hostName: String,
         onReady: @escaping @MainActor () -> Void,
         onPIN: @escaping @MainActor (String) -> Void,
         completion: @escaping @MainActor (Result<Void, Error>) -> Void
@@ -80,7 +81,7 @@ final class XCrossDeviceTransport {
             Task { @MainActor in onPIN(pin) }
         }
         pairing.start(
-            hostName: "XCross Mobile",
+            hostName: hostName,
             hostModel: "Mac17,7",
             outPath: directory.path,
             resolveFileName: { _, _ in "pairing.plist" }
