@@ -147,7 +147,6 @@ final class XCrossMobileModel: ObservableObject {
                 completion: { [weak self] result in
                     guard let self else { return }
                     self.isPairing = false
-                    self.pairingPIN = nil
                     self.endPairingBackgroundTask()
                     switch result {
                     case .success:
