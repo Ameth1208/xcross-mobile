@@ -9,7 +9,7 @@ actor XCrossSigningEngine {
     private static let canonicalHostID = "com.xcross.mobile"
     private static let sessionKey = "apple-session"
     private let portal = DeveloperPortal.shared
-    private let anisetteMetadataURL: URL
+    private let anisetteServerURL: URL
     private var anisetteProvider: SideSign.AnisetteDataManager?
     private var identity: StoredIdentity?
     private var didLoadIdentity = false
@@ -34,8 +34,8 @@ actor XCrossSigningEngine {
         let groups: [String]
     }
 
-    init(anisetteMetadataURL: URL = URL(string: "https://zzz.haus/oda.json")!) {
-        self.anisetteMetadataURL = anisetteMetadataURL
+    init(anisetteServerURL: URL = URL(string: "https://new.ani.sidestore.io")!) {
+        self.anisetteServerURL = anisetteServerURL
     }
 
     func account() throws -> XCrossSigningAccount? {
@@ -49,10 +49,7 @@ actor XCrossSigningEngine {
                 accountRepairHandler: DeveloperPortal.AccountRepairHandler? = nil) async throws -> XCrossSigningAccount {
         try beginOperation()
         defer { isBusy = false }
-        // Apple can reject a cached ADI/Anisette blob with HTTP 401 after a
-        // desktop login or device restore. Force a fresh provisioning record
-        // for an explicit login instead of retrying the stale identity.
-        try? XCrossSecureStore.delete("anisette-adi-blob")
+        // Refresh one-time headers while preserving this provider's ADI identity.
         anisetteProvider?.clearCache()
         let anisette = try await freshAnisette()
         let repair: DeveloperPortal.AccountRepairHandler = accountRepairHandler ?? { _, _ in .cancel }
@@ -205,12 +202,13 @@ actor XCrossSigningEngine {
                                                                    provisioningProfiles: profiles)
         try Self.verifySignedOutput(at: prepared.appURL, components: components, preservingHost: isSelf)
         let ipa = try FileManager.default.zipAppBundle(at: prepared.appURL)
+        let iconData = app.iconURL.flatMap { try? Data(contentsOf: $0) }
         let descriptor = XCrossAppDescriptor(name: app.name, version: app.version,
             originalBundleIdentifier: plans[0].originalIdentifier,
             installedBundleIdentifier: plans[0].installedIdentifier,
             teamIdentifier: team.identifier, components: components)
         succeeded = true
-        return XCrossSignedIPA(ipaURL: ipa, workspaceURL: prepared.directory, descriptor: descriptor)
+        return XCrossSignedIPA(ipaURL: ipa, workspaceURL: prepared.directory, descriptor: descriptor, iconData: iconData)
     }
 
     /// Refreshes compatible provisioning without changing the existing Mach-O
@@ -266,6 +264,13 @@ actor XCrossSigningEngine {
             renewed.append(refreshed)
         }
         return renewed
+    }
+
+    func iconData(sourceURL: URL) throws -> Data? {
+        let prepared = try XCrossSigningWorkspace.prepare(sourceURL: sourceURL)
+        defer { try? XCrossSigningWorkspace.remove(prepared.directory) }
+        guard let app = AppBundle(fileURL: prepared.appURL), let iconURL = app.iconURL else { return nil }
+        return try Data(contentsOf: iconURL)
     }
 
     nonisolated func discardWorkspace(for result: XCrossSignedIPA) throws {
@@ -348,12 +353,14 @@ private extension XCrossSigningEngine {
 
     func freshAnisette() async throws -> SideSign.AnisetteData {
         let identifier: UUID
-        if let data = try XCrossSecureStore.read("anisette-device-identifier"),
+        // Keep remote provisioning separate from the previous local ODA identity.
+        let providerKey = "anisette-remote-v1." + anisetteServerURL.absoluteString
+        if let data = try XCrossSecureStore.read(providerKey + ".identifier"),
            let text = String(data: data, encoding: .utf8), let saved = UUID(uuidString: text) {
             identifier = saved
         } else {
             identifier = UUID()
-            try XCrossSecureStore.write(Data(identifier.uuidString.utf8), name: "anisette-device-identifier")
+            try XCrossSecureStore.write(Data(identifier.uuidString.utf8), name: providerKey + ".identifier")
         }
         if anisetteProvider == nil {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -361,14 +368,37 @@ private extension XCrossSigningEngine {
             anisetteProvider = SideSign.AnisetteDataManager(baseDirectory: support.appendingPathComponent("Anisette", isDirectory: true))
         }
         guard let provider = anisetteProvider else { throw XCrossSigningError.notAuthenticated }
-        let previousBlob = try XCrossSecureStore.read("anisette-adi-blob")
+        // Provisioning and login must use the same client identity as the server.
+        var request = URLRequest(url: anisetteServerURL.appendingPathComponent("v3/client_info"))
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
+            throw XCrossSigningError.anisetteUnavailable
+        }
+        let client = try JSONDecoder().decode(AnisetteClientInfo.self, from: data)
+        guard !client.clientInfo.isEmpty, !client.userAgent.isEmpty else {
+            throw XCrossSigningError.anisetteUnavailable
+        }
+        let previousBlob = try XCrossSecureStore.read(providerKey + ".blob")
         let generated = try await provider.fetchAnisetteData(
-            mode: .remoteODA(sourceURL: anisetteMetadataURL, fallbackURL: anisetteMetadataURL),
-            identifier: identifier, existingAdiBlob: previousBlob)
+            mode: .remote(server: anisetteServerURL),
+            identifier: identifier, existingAdiBlob: previousBlob,
+            headers: .init(rawHeaders: ["X-Mme-Client-Info": client.clientInfo, "User-Agent": client.userAgent]))
         if let blob = generated.newAdiBlob {
-            try XCrossSecureStore.write(blob, name: "anisette-adi-blob")
+            try XCrossSecureStore.write(blob, name: providerKey + ".blob")
         }
         return generated.data
+    }
+
+    private struct AnisetteClientInfo: Decodable {
+        let clientInfo: String
+        let userAgent: String
+
+        enum CodingKeys: String, CodingKey {
+            case clientInfo = "client_info"
+            case userAgent = "user_agent"
+        }
     }
 
     func ensureDevice(udid: String, name: String, team: Team, session: Session) async throws {

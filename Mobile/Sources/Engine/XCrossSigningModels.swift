@@ -45,10 +45,12 @@ struct XCrossSignedIPA: Codable, Sendable {
     let ipaURL: URL
     let workspaceURL: URL
     let descriptor: XCrossAppDescriptor
+    let iconData: Data?
 }
 
 enum XCrossSigningError: Error, LocalizedError, Sendable, Equatable {
     case busy
+    case anisetteUnavailable
     case notAuthenticated
     case sessionExpired
     case selectTeam
@@ -73,6 +75,8 @@ enum XCrossSigningError: Error, LocalizedError, Sendable, Equatable {
         switch self {
         case .busy:
             return "Ya hay una operación de firma o autenticación en curso."
+        case .anisetteUnavailable:
+            return "El servicio Anisette no está disponible. Comprueba tu conexión e inténtalo más tarde."
         case .notAuthenticated:
             return "Inicia sesión con tu cuenta de Apple para renovar las apps."
         case .sessionExpired:
