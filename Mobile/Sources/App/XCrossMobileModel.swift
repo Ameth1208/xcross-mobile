@@ -127,11 +127,11 @@ final class XCrossMobileModel: ObservableObject {
             }
         }
 
-        pairingMessage = "Abre Ajustes → Privacidad y seguridad → Modo de desarrollador y elige “Emparejar con XCross Mobile en este iPhone”."
+        pairingMessage = "Abre Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados y toca XCross Mobile. El PIN aparecerá aquí cuando iOS inicie el enlace."
         do {
             try transport.startOnDevicePairing(
                 onReady: { [weak self] in
-                    self?.pairingMessage = "XCross Mobile está listo. Autorízalo desde Ajustes → Privacidad y seguridad → Modo de desarrollador."
+                    self?.pairingMessage = "Servicio listo. En Ajustes → Privacidad y seguridad → Modo de desarrollador → Macs enlazados, toca XCross Mobile. El PIN aparecerá aquí."
                 },
                 onPIN: { [weak self] pin in
                     guard let self else { return }
@@ -150,6 +150,7 @@ final class XCrossMobileModel: ObservableObject {
                     self.endPairingBackgroundTask()
                     switch result {
                     case .success:
+                        self.pairingPIN = nil
                         self.hasPairing = true
                         self.connectionStatus = "Emparejamiento guardado"
                         self.pairingMessage = "iPhone enlazado. Activando LocalDevVPN…"

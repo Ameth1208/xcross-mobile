@@ -13,7 +13,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>es</string>
     <key>CFBundlePackageType</key>
@@ -39,7 +39,7 @@
         <string>fetch</string>
     </array>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>XCross Mobile utiliza la conexión VPN local para instalar y renovar tus apps en este iPhone.</string>
+    <string>XCross Mobile anuncia el servicio de emparejamiento en tu red local y usa LocalDevVPN para instalar y renovar apps en este iPhone.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_remotepairing-pairable-host._tcp</string>

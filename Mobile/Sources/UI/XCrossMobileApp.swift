@@ -227,7 +227,7 @@ private struct XCrossRootView: View {
                     }
                 }
 
-                if model.isPairing {
+                if model.isPairing || model.pairingPIN != nil {
                     pairingCard
                 }
 
@@ -295,14 +295,21 @@ private struct XCrossRootView: View {
 
     private var pairingCard: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label(model.isPairing ? "Enlace en curso" : "Conecta este iPhone", systemImage: "cable.connector")
+            Label(model.pairingPIN == nil ? "Enlace en curso" : "Código de emparejamiento",
+                  systemImage: "cable.connector")
                 .font(.headline)
-            Text(model.isPairing ? model.pairingMessage :
-                 "Autoriza XCross una vez en Ajustes. Guardaremos el emparejamiento aquí.")
+            Text(model.pairingMessage)
                 .font(.subheadline).foregroundStyle(.secondary)
             if let code = model.pairingPIN {
                 Text(code).font(.title2.monospacedDigit().bold())
                     .accessibilityLabel("Código de emparejamiento \(code)")
+                    .textSelection(.enabled)
+            } else if model.isPairing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Esperando a que iOS solicite el enlace…")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
@@ -1050,10 +1057,13 @@ private struct XCrossSettingsView: View {
                     }
                     .disabled(model.isBusy || model.isPairing)
                 }
-                if model.isPairing {
+                if model.isPairing || model.pairingPIN != nil {
                     Text(model.pairingMessage).font(.footnote).foregroundStyle(.secondary)
                     if let code = model.pairingPIN {
-                        Text(code).font(.title2.monospacedDigit().bold())
+                        Text(code).font(.title2.monospacedDigit().bold()).textSelection(.enabled)
+                    } else if model.isPairing {
+                        Label("Esperando la solicitud desde Macs enlazados…", systemImage: "hourglass")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             } header: {
