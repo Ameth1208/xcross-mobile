@@ -17,6 +17,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -418,6 +419,58 @@ def validate_built_ipa(path):
     return info
 
 
+def macho_uuid(data):
+    if len(data) < 32 or data[:4] != b"\xcf\xfa\xed\xfe":
+        raise BuildError("No se puede leer la identidad de la biblioteca Mach-O.")
+    offset = 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        if offset + 8 > len(data):
+            break
+        command, size = struct.unpack_from("<II", data, offset)
+        if size < 8 or offset + size > len(data):
+            break
+        if command == 0x1B and size == 24:
+            return data[offset + 8:offset + 24]
+        offset += size
+    raise BuildError("La biblioteca Mach-O no declara un UUID de compilacion.")
+
+
+def embed_gateway_api(path, project, configuration):
+    """xtool omits this runtime dependency of IdeviceGateway-Dynamic."""
+    entry = "Payload/XCrossMobile.app/Frameworks/libDeviceGatewayAPI.dylib"
+    products = project / ".build" / "out" / "Products" / (configuration.capitalize() + "-iphoneos")
+    regular_file(path)
+    with zipfile.ZipFile(path) as archive:
+        if entry in archive.namelist():
+            return
+        executable = archive.read("Payload/XCrossMobile.app/XCrossMobile")
+        if b"@rpath/libDeviceGatewayAPI.dylib\0" not in executable:
+            return
+        library = regular_file(products / "libDeviceGatewayAPI.dylib")
+        data = library.read_bytes()
+        if (data[:4] != b"\xcf\xfa\xed\xfe" or
+                int.from_bytes(data[4:8], "little") != 0x0100000C or
+                int.from_bytes(data[12:16], "little") != 6):
+            raise BuildError("DeviceGatewayAPI no es una biblioteca Mach-O arm64 para el dispositivo.")
+        # Match the companion library to this build before using local products.
+        companion = "Payload/XCrossMobile.app/Frameworks/libMinimuxerCommon.dylib"
+        if macho_uuid(archive.read(companion)) != macho_uuid(regular_file(products / "libMinimuxerCommon.dylib").read_bytes()):
+            raise BuildError("Las bibliotecas locales no corresponden a la IPA recien compilada.")
+        with tempfile.TemporaryDirectory(prefix="xcm-embed-", dir=path.parent) as folder:
+            staged = Path(folder) / IPA_NAME
+            with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED) as output:
+                for item in archive.infolist():
+                    output.writestr(item, archive.read(item.filename))
+                item = zipfile.ZipInfo(entry)
+                item.create_system = 3
+                item.external_attr = 0o100755 << 16
+                item.compress_type = zipfile.ZIP_DEFLATED
+                output.writestr(item, data)
+            archive.close()
+            os.replace(staged, path)
+    print("[OK] DeviceGatewayAPI incluida en la IPA; requiere firma personal posterior.", flush=True)
+
+
 def publish_artifact(folder, destination):
     if destination.is_symlink():
         raise BuildError("La carpeta de salida no puede ser un enlace.")
@@ -488,6 +541,7 @@ def run_build(args, runner):
             environment.run(["python3", preparer, "--project", cwd, "--verify"], cwd=cwd, stream=True, timeout=None, log_path=log)
             if any(hash_file(project / name) != digest for name, digest in input_hashes.items()):
                 raise BuildError("Un manifiesto cambio durante el build. Repite la compilacion con los archivos actuales.")
+            embed_gateway_api(generated, project, args.configuration)
             info = validate_built_ipa(generated)
             checksum = hash_file(generated)
             with tempfile.TemporaryDirectory(prefix="local-artifact-", dir=cache) as temporary:
