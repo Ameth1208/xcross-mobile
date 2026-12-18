@@ -26,7 +26,7 @@
       "path": "Dependencies/minimuxer",
       "repository": "https://github.com/SideStore/minimuxer",
       "revision": "12be70dc2627307a16bfd2dc7a009080d5bec909",
-      "treeSha256": "af247fc5c4220a3cee553fe9c3dcce056ea0a30bd56a1d7947984861100c96ff",
+      "treeSha256": "4cf3b80048f10c3342ba56872790d6b3e260def64aca15b335a877335b9f589b",
       "licenseNotice": "AGPL-3.0",
       "upstreamTreeSha256": "c90b1243561919dd58fb94a4ab5ee5d59cdfdb5a051591f1b54908be9463dbba",
       "localMetadataChanges": [
@@ -47,6 +47,18 @@
           "beforeSha256": "574aa20bd89e739a07483c704ffdb845147715f0066d8c4c524b520ff904c85f",
           "reason": "Declare the shared gateway API as a dynamic product so xtool includes its runtime library.",
           "afterSha256": "32e1b3046596b03c3355b963b1ad4573473884d8a86356104548e9a122545e2a"
+        },
+        {
+          "path": "Sources/MinimuxerApi.swift",
+          "reason": "Expose local Bonjour advertisement failures to the mobile pairing flow.",
+          "beforeSha256": "428a35813a1beccbf168fa3b2d8914a74f4e0d5bcbaee2a701906faaef4f4b1b",
+          "afterSha256": "f49653eac32941b30b2bf3e42a8edcc0e335c57e8cef4e3a626b0e991dd16f4b"
+        },
+        {
+          "path": "Sources/Services/WirelessPairService.swift",
+          "reason": "Wait for Bonjour publication confirmation and report advertisement failures.",
+          "beforeSha256": "facd1d37447fb8cfe42ebe0864c9ed85c2360a95e405512ec2055cfe152cbb67",
+          "afterSha256": "1997f89cf2d773197e331c69610f89d55b791f5aa01d26d3461d85056405d3d5"
         }
       ]
     }

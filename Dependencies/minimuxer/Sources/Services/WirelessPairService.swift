@@ -12,7 +12,7 @@ internal import DeviceGatewayAPI
 
 // MARK: - Wireless Pair API
 
-final internal class WirelessPairService: WirelessPairAPI {
+final internal class WirelessPairService: NSObject, WirelessPairAPI, NetServiceDelegate {
     let deviceProvider: DeviceProvider
     var gateway: any DeviceGatewayAPI {
         deviceProvider.gateway
@@ -28,10 +28,12 @@ final internal class WirelessPairService: WirelessPairAPI {
     
     var onPinReceived: ((String) -> Void)?
     var onReadyToPair: ((String, Int) -> Void)?
+    var onAdvertisingError: ((String) -> Void)?
     var onRequestPin: ((@escaping (String) -> Void) -> Void)?
     
     init(deviceProvider: DeviceProvider) {
         self.deviceProvider = deviceProvider
+        super.init()
     }
     
     func start(
@@ -74,7 +76,7 @@ final internal class WirelessPairService: WirelessPairAPI {
                     },
                     onPin: { [weak self] pinString in
                         guard let self = self else { return }
-                        debugLog("[WirelessPairService] gateway onPin callback (pin='\(pinString)')")
+                        debugLog("[WirelessPairService] gateway onPin callback (PIN received; value redacted)")
                         Task { @MainActor in
                             self.onPinReceived?(pinString)
                         }
@@ -194,9 +196,40 @@ final internal class WirelessPairService: WirelessPairAPI {
             port: Int32(port)
         )
         service.setTXTRecord(NetService.data(fromTXTRecord: txt))
-        service.publish()
+        service.delegate = self
         netService = service
-        onReadyToPair?(serviceID, port)
+        service.publish()
+    }
+
+    func netServiceDidPublish(_ sender: NetService) {
+        guard netService === sender else { return }
+        debugLog("[WirelessPairService] Bonjour service published ('\(sender.name)')")
+        onReadyToPair?(sender.name, Int(sender.port))
+    }
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        guard netService === sender else { return }
+        let code = errorDict[NetService.errorCode]?.intValue
+        let domain = errorDict[NetService.errorDomain]?.intValue
+        let codeDescription = code.map { String($0) } ?? "unknown"
+        let domainDescription = domain.map { String($0) } ?? "unknown"
+        debugLog("[WirelessPairService] Bonjour publish failed (code=\(codeDescription), domain=\(domainDescription), name='\(sender.name)', type='\(sender.type)', port=\(sender.port))")
+        sender.stop()
+        netService = nil
+
+        let explanation: String
+        switch code {
+        case -72001:
+            explanation = "El nombre del servicio Bonjour ya está ocupado."
+        case -72008:
+            explanation = "iOS indica que falta configuración para acceder a la red local."
+        case -72000:
+            explanation = "iOS devolvió un error desconocido; este código no confirma que el permiso esté denegado."
+        default:
+            explanation = "iOS no pudo publicar el servicio Bonjour."
+        }
+
+        onAdvertisingError?("\(explanation) Código: \(codeDescription); dominio: \(domainDescription). Revisa Ajustes → Privacidad y seguridad → Red local → XCross Mobile. Si el permiso ya está activo, envíanos este código y dominio para identificar la causa.")
     }
     
     private func stopAdvertising() {

@@ -85,9 +85,9 @@ Dependencies/idevice/
 /dist/
 /.xcross-build/
 /.xcross-local/
-/.build/
+/.build
 /.swiftpm/
-/Packages/
+/Packages
 /xtool/
 /.bsp/
 **/__pycache__/

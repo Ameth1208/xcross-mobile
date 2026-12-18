@@ -34,7 +34,7 @@ actor XCrossSigningEngine {
         let groups: [String]
     }
 
-    init(anisetteServerURL: URL = URL(string: "https://new.ani.sidestore.io")!) {
+    init(anisetteServerURL: URL = URL(string: "https://mac-ani.amethgm.com")!) {
         self.anisetteServerURL = anisetteServerURL
     }
 

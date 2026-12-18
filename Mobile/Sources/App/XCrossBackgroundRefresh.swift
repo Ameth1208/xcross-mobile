@@ -29,7 +29,9 @@ final class XCrossSelfInstallAssertion {
 
 @MainActor
 enum XCrossBackgroundRefresh {
-    static let identifier = "com.xcross.mobile.refresh"
+    static var identifier: String {
+        "\(Bundle.main.bundleIdentifier ?? "com.xcross.mobile").refresh"
+    }
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
@@ -53,11 +55,17 @@ enum XCrossBackgroundRefresh {
 
 @MainActor
 enum XCrossPairingBackground {
-    static let identifier = "com.xcross.mobile.pairing"
+    // Continued-processing identifiers require a per-process suffix. The
+    // matching wildcard is listed in Info.plist and rebased when xtool signs.
+    static let identifier: String = {
+        let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.xcross.mobile"
+        return "\(bundleIdentifier).pairing.\(UUID().uuidString)"
+    }()
+    private(set) static var isRegistered = false
 
     static func register() {
         guard #available(iOS 26.0, *) else { return }
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+        isRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
             guard let task = task as? BGContinuedProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
@@ -70,6 +78,9 @@ enum XCrossPairingBackground {
 
     @available(iOS 26.0, *)
     static func submit() throws {
+        guard isRegistered else {
+            throw XCrossMobileError.message("iOS no registró la tarea de emparejamiento. Cierra y vuelve a abrir XCross Mobile; si sigue igual, deja la app abierta al enlazar.")
+        }
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
             title: "Enlazar XCross Mobile",

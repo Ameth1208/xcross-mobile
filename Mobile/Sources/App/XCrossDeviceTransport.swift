@@ -65,6 +65,7 @@ final class XCrossDeviceTransport {
     func startOnDevicePairing(
         hostName: String,
         onReady: @escaping @MainActor () -> Void,
+        onAdvertisingFailure: @escaping @MainActor (String) -> Void,
         onPIN: @escaping @MainActor (String) -> Void,
         completion: @escaping @MainActor (Result<Void, Error>) -> Void
     ) throws {
@@ -76,6 +77,9 @@ final class XCrossDeviceTransport {
         let pairing = muxer.wirelessPair
         pairing.onReadyToPair = { _, _ in
             Task { @MainActor in onReady() }
+        }
+        pairing.onAdvertisingError = { message in
+            Task { @MainActor in onAdvertisingFailure(message) }
         }
         pairing.onPinReceived = { pin in
             Task { @MainActor in onPIN(pin) }
@@ -93,6 +97,7 @@ final class XCrossDeviceTransport {
                 }
 
                 pairing.onReadyToPair = nil
+                pairing.onAdvertisingError = nil
                 pairing.onPinReceived = nil
                 switch result {
                 case .success(let pairedDevice):
@@ -108,6 +113,10 @@ final class XCrossDeviceTransport {
                 }
             }
         }
+    }
+
+    func stopOnDevicePairing() {
+        muxer.wirelessPair.stop()
     }
 
     /// This is the single transfer filename used by xcm mobile setup/repair.

@@ -192,25 +192,6 @@ private struct XCrossRootView: View {
             VStack(alignment: .leading, spacing: 18) {
                 dashboardHero
 
-                if !model.hasPairing || model.connectionStatus != "iPhone conectado" {
-                    Button {
-                        if model.hasPairing { model.activateLocalVPN() }
-                        else { Task { await model.startOnDevicePairing() } }
-                    } label: {
-                        Label(model.isPairing ? "Enlazando este iPhone…" :
-                              (model.hasPairing ? "Activar conexión local" : "Conectar este iPhone"),
-                              systemImage: model.hasPairing ? "network" : "cable.connector")
-                            .frame(maxWidth: .infinity).padding(.vertical, 5)
-                    }
-                    .xcrossProminentButton().disabled(model.isBusy || model.isPairing)
-                } else {
-                    Button { Task { _ = await model.refresh(manual: true) } } label: {
-                        Label("Renovar apps", systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity).padding(.vertical, 5)
-                    }
-                    .xcrossProminentButton().disabled(model.isBusy)
-                }
-
                 HStack(spacing: 12) {
                     Button { beginImport(.ipa) } label: {
                         Label("Instalar IPA", systemImage: "square.and.arrow.down")
@@ -225,7 +206,7 @@ private struct XCrossRootView: View {
                     .xcrossGlassButton().disabled(model.isBusy || model.isPairing)
                 }
 
-                if model.isPairing || model.pairingPIN != nil {
+                if model.shouldShowPairingStatus || model.isPairing || model.pairingPIN != nil {
                     pairingCard
                 }
 
@@ -293,7 +274,9 @@ private struct XCrossRootView: View {
 
     private var pairingCard: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label(model.pairingPIN == nil ? "Enlace en curso" : "Código de emparejamiento",
+            Label(model.pairingPIN == nil
+                      ? (model.isPairing ? "Enlace en curso" : "Estado del enlace")
+                      : "Código de emparejamiento",
                   systemImage: "cable.connector")
                 .font(.headline)
             if let hostName = model.pairingHostName {
@@ -313,6 +296,9 @@ private struct XCrossRootView: View {
                     Text("Esperando a que iOS solicite el enlace…")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+            } else {
+                Label("Puedes tocar Enlazar para iniciar otro intento.", systemImage: "arrow.clockwise")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
@@ -1060,7 +1046,7 @@ private struct XCrossSettingsView: View {
                           systemImage: "cable.connector")
                 }
                 .disabled(model.isBusy || model.isPairing)
-                if model.isPairing || model.pairingPIN != nil {
+                if model.shouldShowPairingStatus || model.isPairing || model.pairingPIN != nil {
                     Text(model.pairingMessage).font(.footnote).foregroundStyle(.secondary)
                     if let hostName = model.pairingHostName {
                         LabeledContent("Entrada actual", value: hostName)
